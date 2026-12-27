@@ -91,6 +91,7 @@ const subscribeStarred = subscribeKey(KEYS.starred);
 const subscribeRead = subscribeKey(KEYS.read);
 const subscribeTheme = subscribeKey(KEYS.theme);
 const subscribeChangelog = subscribeKey(KEYS.changelogSeen);
+const subscribeTimeline = subscribeKey(KEYS.timelineOrder);
 
 // Snapshot cache so useSyncExternalStore gets stable references between changes.
 const cache = new Map<string, unknown>();
@@ -296,6 +297,7 @@ export function getTimelineOrder(): TimelineOrder {
 
 export function setTimelineOrder(order: TimelineOrder) {
   writeRaw(KEYS.timelineOrder, order);
+  invalidate(KEYS.timelineOrder);
 }
 
 // --- changelog red dot ---
@@ -398,6 +400,42 @@ export function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; 
     cache.clear();
     emit();
     return { starredAdded: accepted.length, starredSkipped, readAdded: readFailed ? 0 : Math.min(readAdditions.length, readRoom), readSkipped, themeApplied, readFailed };
+  });
+}
+
+// --- account sync helpers ---
+/** Notified after any reader preference or saved/read list changes (same tab and other tabs). */
+export function subscribeLocalData(listener: () => void): () => void {
+  const offs = [subscribeStarred(listener), subscribeRead(listener), subscribeTheme(listener), subscribeTimeline(listener)];
+  return () => { for (const off of offs) off(); };
+}
+
+export interface SyncedLocalPatch {
+  stars?: LocalStarredItem[];
+  read?: string[];
+  theme?: ThemePreference;
+  timelineOrder?: TimelineOrder;
+}
+
+/** Writes the merged account document back into this browser in one locked pass. */
+export function applySyncedLocal(patch: SyncedLocalPatch): Promise<void> {
+  return editLocalData(() => {
+    if (patch.stars !== undefined && !starredUnreadable()) {
+      const next = patch.stars
+        .filter(isStarredItem)
+        .map((v) => normalizeStarred(v as unknown as Record<string, unknown>))
+        .sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))
+        .slice(0, STARRED_LIMIT);
+      if (JSON.stringify(getStarred()) !== JSON.stringify(next)) writeRaw(KEYS.starred, JSON.stringify(next));
+    }
+    if (patch.read !== undefined) {
+      const next = patch.read.filter((v): v is string => typeof v === "string" && ID_PATTERN.test(v)).slice(0, READ_LIMIT);
+      if (JSON.stringify(getReadIds()) !== JSON.stringify(next)) writeRaw(KEYS.read, JSON.stringify(next));
+    }
+    if (patch.theme !== undefined && getThemePreference() !== patch.theme) writeRaw(KEYS.theme, patch.theme);
+    if (patch.timelineOrder !== undefined && getTimelineOrder() !== patch.timelineOrder) writeRaw(KEYS.timelineOrder, patch.timelineOrder);
+    cache.clear();
+    emit();
   });
 }
 

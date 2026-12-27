@@ -1,6 +1,27 @@
 {
-  "latestVersion": "2026-12-27T14:50",
+  "latestVersion": "2026-12-27T19:30",
   "releases": [
+    {
+      "date": "2026-12-27",
+      "time": "19:30",
+      "major": false,
+      "kind": "新增",
+      "title": "邮箱验证码登录与跨设备同步",
+      "body": [
+        "用邮箱和 6 位验证码即可登录；收藏、已读、外观与事件时间线排序会同步到你登录的每台设备。",
+        "不登录照常使用，本地记录仍留在浏览器；首次登录会把本机记录和云端合并，不丢已有收藏。",
+        "验证码 10 分钟内有效、最多试 5 次，发信和验证都有频率限制；可在账号面板退出登录或退出所有设备。"
+      ],
+      "en": {
+        "title": "Email-code sign-in and cross-device sync",
+        "body": [
+          "Sign in with your email and a 6-digit code; saved items, read history, appearance and the story timeline order sync across the devices you sign in on.",
+          "Everything works without signing in and local data stays in your browser; the first sign-in merges local and cloud records without dropping saved items.",
+          "Codes last 10 minutes and allow 5 tries, with send and verify rate limits; sign out or sign out everywhere from the account panel."
+        ]
+      },
+      "tags": ["account", "sync", "web"]
+    },
     {
       "date": "2026-12-27",
       "time": "14:50",

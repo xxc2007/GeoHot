@@ -12,7 +12,7 @@ const zh = {
   importFile: "导入文件",
   exportLabel: "导出",
   /** 存储说明那一行，以及导入结果条右边的关闭按钮。 */
-  storageNotice: "收藏只保存在当前浏览器；清除浏览器数据或换设备后不会同步。",
+  storageNotice: "收藏默认保存在当前浏览器；登录后可在设备间同步。",
   closeAria: "关闭",
 
   emptyBody: "还没有收藏内容。点开任意一条内容，在详情页点击收藏即可添加。",
@@ -45,7 +45,7 @@ const en: typeof zh = {
   lead: `${SITE.name} content saved on this device, for reading later and looking back.`,
   importFile: "Import file",
   exportLabel: "Export",
-  storageNotice: "Saved items live only in this browser; clearing browser data or switching devices does not carry them over.",
+  storageNotice: "Saved items live in this browser by default; sign in to sync them across devices.",
   closeAria: "Close",
 
   emptyBody: "Nothing saved yet. Open any item, then tap Save on its detail page to add it here.",

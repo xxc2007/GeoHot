@@ -33,6 +33,8 @@ export interface ProblemInit {
   title?: string;
   retryAfter?: number;
   cacheControl?: string;
+  /** Extra machine-readable fields (e.g. triesLeft for a wrong verification code). */
+  extra?: Record<string, unknown>;
 }
 
 export function sendProblem(req: FastifyRequest, reply: FastifyReply, p: ProblemInit) {
@@ -49,6 +51,7 @@ export function sendProblem(req: FastifyRequest, reply: FastifyReply, p: Problem
     body.retryAfter = p.retryAfter;
     reply.header("Retry-After", String(p.retryAfter));
   }
+  if (p.extra) for (const [key, value] of Object.entries(p.extra)) if (value !== undefined) body[key] = value;
   return reply
     .code(p.status)
     .header("Content-Type", "application/problem+json")

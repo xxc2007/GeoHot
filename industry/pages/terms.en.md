@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 2.0.40 (numbered with the site changelog) |
+| 版本 | 10.0.1 (numbered with the site changelog) |
 | 生效日期 | The site has run publicly as described on this page since 2026-10-01 |
 | 运营主体 | Maintainer Xiong Xinchen (individually operated) |
 | 备案号 | To be filled in once the maintainer's filing application is approved |
@@ -11,7 +11,7 @@
 
 Page header note:
 
-> GEOHOT is an aggregation of digests and a reading index: it automatically watches the public sources of station networks, satellite and surveying agencies, statistics and planning departments, geography journals and researchers; it pre-screens against criteria written by the editors, then scores each item twice and independently; Chinese titles and summaries are model-written from the public sources, and the maintainer spot-checks and corrects them; reports of the same occurrence from many outlets are merged into one event; and a daily brief comes out every morning. The site only digests and paraphrases — it never reproduces the full original texts — and every entry keeps a link to the original. The website, RSS, public API and MCP are all usable anonymously; no registration is required.
+> GEOHOT is an aggregation of digests and a reading index: it automatically watches the public sources of station networks, satellite and surveying agencies, statistics and planning departments, geography journals and researchers; it pre-screens against criteria written by the editors, then scores each item twice and independently; Chinese titles and summaries are model-written from the public sources, and the maintainer spot-checks and corrects them; reports of the same occurrence from many outlets are merged into one event; and a daily brief comes out every morning. The site only digests and paraphrases — it never reproduces the full original texts — and every entry keeps a link to the original. The website, RSS, public API and MCP are all usable anonymously; no registration is required. The optional email-code account only syncs saved items, read history and preferences after sign-in and does not change who may read the site.
 
 ## Status of this document (the site is live)
 

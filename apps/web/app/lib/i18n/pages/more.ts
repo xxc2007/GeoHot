@@ -11,6 +11,7 @@ const zh = {
   },
   rows: {
     topics: "主题索引",
+    account: "账号与同步",
     leaderboard: "模型榜",
     codexReset: "Tibo重置监控",
     agent: "Agent 接入",
@@ -38,6 +39,7 @@ const en: typeof zh = {
   },
   rows: {
     topics: "Topic index",
+    account: "Account & sync",
     leaderboard: "Leaderboard",
     codexReset: "Tibo reset monitor",
     agent: "Agent access",

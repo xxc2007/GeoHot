@@ -10,6 +10,8 @@ import type { Route } from "./+types/root";
 import "./app.css";
 import { Sidebar } from "./components/shell/Sidebar";
 import { MobileTabBar } from "./components/shell/MobileTabBar";
+import { AccountDialog } from "./components/shell/Account";
+import { initAccount } from "./lib/account.ts";
 import { BackToTop, NavigationProgress, PageBoundary } from "./components/shell/Chrome";
 import { RingMark } from "./components/Logo";
 import { buttonClass } from "./components/ui/Controls";
@@ -182,6 +184,9 @@ function SiteShell({ changelogVersion, children }: { changelogVersion: string | 
   // change. Moving focus to the main region is also what makes "跳到正文" actually land somewhere —
   // a bare fragment target only moves the sequential-focus starting point. The first render is
   // skipped: on a cold load the reader belongs at the top of the document, not inside main.
+  // Start the optional account store once in the browser: it picks up the signed-in state and
+  // local changes; without an account it only keeps the store ready for the sidebar entry.
+  useEffect(() => { initAccount(); }, []);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
@@ -214,6 +219,7 @@ function SiteShell({ changelogVersion, children }: { changelogVersion: string | 
         </div>
       </main>
       <MobileTabBar changelogVersion={changelogVersion} />
+      <AccountDialog />
       <BackToTop />
     </div>
   );
