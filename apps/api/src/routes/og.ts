@@ -18,7 +18,7 @@ import { looseQuery } from "../http/respond.ts";
 
 const S = SITE.subject;
 const PAGES: Record<string, OgCard> = {
-  site: { kicker: SITE.name, title: SITE.tagline, subtitle: SITE.description },
+  site: { kicker: withSubject("热点"), title: SITE.tagline, subtitle: SITE.description },
   all: { kicker: `全部${withSubject("动态")}`, title: "所有信源的最新动态，一站看完", subtitle: "按时间汇总各信源的最新动态，可按类别与标签筛选。" },
   hot: { kicker: "热点榜", title: `过去 48 小时，大家在讨论什么`, subtitle: "热度指数、趋势与组成热度的公开来源。", accent: "hot" },
   daily: { kicker: withSubject("日报"), title: `每天 8 点，一份读得完的${withSubject("日报")}`, subtitle: `前一天值得关注的${S}动态。` },
@@ -37,7 +37,7 @@ const PAGES: Record<string, OgCard> = {
 
 /** `/en` 静态分享卡的英文文案；业务内容卡（条目/刊/主题/事件）由读取层按 lang 投影。 */
 const PAGES_EN: Record<string, OgCard> = {
-  site: { kicker: SITE.name, title: "Geography news worth watching", subtitle: "Watched sources, events grouped, daily briefs written up." },
+  site: { kicker: "Geography", title: "Geography news worth watching", subtitle: "Watched sources, events grouped, daily briefs written up." },
   all: { kicker: "All updates", title: "Every watched source in one timeline", subtitle: "Newest first, filterable by category and tag." },
   hot: { kicker: "Hot board", title: "What people discussed in the past 48 hours", subtitle: "Heat index, trend, and the public sources behind it.", accent: "hot" },
   daily: { kicker: "Daily", title: "One brief, every morning at 08:00", subtitle: "The geography stories worth reading from the day before." },
