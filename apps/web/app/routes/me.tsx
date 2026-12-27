@@ -491,7 +491,8 @@ export default function MySpacePage() {
           )}
           {history.length === 0 ? (
             <div className="mt-4">
-              <EmptyBlock icon={<IconHistory size={20} />} title={c.history.emptyTitle} body={c.history.emptyBody} cta={c.history.emptyCta} to={homeHref} />
+              <EmptyBlock icon={<IconHistory size={20} />} title={c.history.emptyTitle} body={readSet.size > 0 ? c.history.legacyEmpty(readSet.size) : c.history.emptyBody} cta={c.history.emptyCta} to={homeHref} />
+              <p className="mt-3 text-[12px] leading-relaxed text-ink-4">{c.history.localNote}</p>
             </div>
           ) : (
             <div className="mt-4 space-y-4">
