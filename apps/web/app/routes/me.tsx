@@ -24,6 +24,7 @@ import {
 import { buildSpaceStats, dayHeading, durationLabel, groupHistoryByDay, weekdayShort } from "../lib/space-stats";
 import { fullDateTime, shortSourceName } from "../lib/format";
 import { buttonClass } from "../components/ui/Controls";
+import { MissingEnglishNotice } from "../components/ui/ChineseNotice";
 import { publicPath } from "../lib/public-path";
 import {
   IconBookmark,
@@ -338,6 +339,10 @@ export default function MySpacePage() {
           );
         })}
       </div>
+
+      {locale === "en" && (history.length > 0 || starred.length > 0) && (
+        <MissingEnglishNotice className="mt-3" message="Titles and sources in browsing history and saved items are the snapshots recorded when you read or saved them; they may be in Chinese." />
+      )}
 
       {tab === "overview" && (
         <div role="tabpanel" className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
