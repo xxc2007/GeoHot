@@ -348,21 +348,64 @@ fi
 # 版本指纹：api 的 /api/health 读 AIHOT_RELEASE，环境变量是**机器级**的静态值，
 # 部署不更新它 ⇒ 线上一直自称旧提交（2026-11-04 实测 health 报 4bf1f89，实际跑 70d2ac3）。
 # 这里把本次部署的 rev 落成文件，api 侧 fallback 读它；环境变量仍优先，方便临时覆盖。
-printf '%s
-' "$REV" > "$APP_ROOT/.release" && chown geohot:geohot "$APP_ROOT/.release"
+#
+# 2026-12-27 23:55 事故：验收 FAIL 时这里曾把 .env.bak-release 整份拷回 .env，把同一时间另一个
+# 任务刚写入的 Resend 三项（ACCOUNT_MAIL_PROVIDER / ACCOUNT_MAIL_FROM / RESEND_API_KEY）连带抹掉，
+# 而模板缺这些键又让下一次验收报「配置漂移」——回滚整份 .env 比不回滚更糟。现在只记录并还原
+# AIHOT_RELEASE 这一行与 .release 文件：Resend、FEEDBACK_SMTP_* 等其它键永远保留部署当时的现状。
+RELEASE_STAMPED=0
+OLD_ENV_RELEASE_SET=0
+OLD_ENV_RELEASE=""
+OLD_RELEASE_FILE_SET=0
+OLD_RELEASE_FILE=""
+if [ -f "$APP_ROOT/.release" ]; then
+  OLD_RELEASE_FILE_SET=1
+  OLD_RELEASE_FILE="$(cat "$APP_ROOT/.release")"
+fi
+if [ -f "$APP_ROOT/.env" ]; then
+  OLD_ENV_RELEASE_LINE="$(grep -m1 '^AIHOT_RELEASE=' "$APP_ROOT/.env" || true)"
+  if [ -n "$OLD_ENV_RELEASE_LINE" ]; then
+    OLD_ENV_RELEASE_SET=1
+    OLD_ENV_RELEASE="${OLD_ENV_RELEASE_LINE#AIHOT_RELEASE=}"
+  fi
+fi
+rollback_release_stamp() {
+  # 只回滚版本标记（.env 的 AIHOT_RELEASE 一行 + .release 文件），绝不再用 .env.bak-release 整份覆盖：
+  # 部署窗口内别人写入的 Resend / SMTP 等配置不是这次部署的财产，不能被验收失败顺手清掉。
+  if [ "$RELEASE_STAMPED" != "1" ]; then return 0; fi
+  if [ -f "$APP_ROOT/.env" ]; then
+    if [ "$OLD_ENV_RELEASE_SET" = 1 ]; then
+      if grep -q '^AIHOT_RELEASE=' "$APP_ROOT/.env"; then
+        sed -i "s|^AIHOT_RELEASE=.*|AIHOT_RELEASE=$OLD_ENV_RELEASE|" "$APP_ROOT/.env"
+      else
+        printf 'AIHOT_RELEASE=%s\n' "$OLD_ENV_RELEASE" >> "$APP_ROOT/.env"
+      fi
+    else
+      sed -i '/^AIHOT_RELEASE=/d' "$APP_ROOT/.env"
+    fi
+    chown geohot:geohot "$APP_ROOT/.env"
+  fi
+  if [ "$OLD_RELEASE_FILE_SET" = 1 ]; then
+    printf '%s\n' "$OLD_RELEASE_FILE" > "$APP_ROOT/.release" && chown geohot:geohot "$APP_ROOT/.release"
+  else
+    rm -f "$APP_ROOT/.release"
+  fi
+  RELEASE_STAMPED=0
+}
+printf '%s\n' "$REV" > "$APP_ROOT/.release" && chown geohot:geohot "$APP_ROOT/.release"
 # 光落文件不够：api 读 `AIHOT_RELEASE` 是**环境变量优先**，而机器上的 .env 里就写死了旧值，
 # 于是文件永远被盖掉（2026-11-04 实测：.release 写了，health 仍报 4bf1f89）。这里把 .env 的
-# 那一行改成本次 rev，并留一份 .env.bak-release 供回滚。
+# 那一行改成本次 rev；.env.bak-release 只作整份审计备份，回滚走 rollback_release_stamp（只还原这一行）。
 if [ -f "$APP_ROOT/.env" ]; then
   cp -a "$APP_ROOT/.env" "$APP_ROOT/.env.bak-release"
   if grep -q '^AIHOT_RELEASE=' "$APP_ROOT/.env"; then
     sed -i "s|^AIHOT_RELEASE=.*|AIHOT_RELEASE=$REV|" "$APP_ROOT/.env"
   else
-    printf 'AIHOT_RELEASE=%s
-' "$REV" >> "$APP_ROOT/.env"
+    printf 'AIHOT_RELEASE=%s\n' "$REV" >> "$APP_ROOT/.env"
   fi
   chown geohot:geohot "$APP_ROOT/.env" "$APP_ROOT/.env.bak-release"
 fi
+RELEASE_STAMPED=1
 echo "release: $APP_ROOT/.release = $REV（.env 里的 AIHOT_RELEASE 同步为本次 rev）"
 
 # 迁移与构建的失败必须中止，不能"记个日志继续重启"：那正是"200 但站是错的"那一类，
@@ -378,7 +421,9 @@ if ! migrate_once; then
     migrate_once || true
   fi
   if grep -qE "CONNECT_TIMEOUT|ECONNREFUSED|ETIMEDOUT" /tmp/deploy-migrate.log; then
-    echo "ABORT: 迁移失败 —— 不重启，线上继续跑旧代码（半迁移状态下重启更难查）"; tail -5 /tmp/deploy-migrate.log; exit 1
+    echo "ABORT: 迁移失败 —— 不重启，线上继续跑旧代码（半迁移状态下重启更难查）"; tail -5 /tmp/deploy-migrate.log
+    rollback_release_stamp
+    exit 1
   fi
 fi
 tail -3 /tmp/deploy-migrate.log
@@ -396,7 +441,7 @@ if [[ "${WEB_PREBUILT:-0}" == "1" ]]; then
   # 解包时**不清空** `apps/web` 其它内容，只覆盖 `build/`。
   echo "web: 用本地预构建的制品（跳过本机构建）"
   if ! sudo -n tar xzf "$WEB_PKG" -C "$APP_ROOT/apps/web"; then
-    echo "ABORT: 预构建制品解包失败"; exit 1
+    echo "ABORT: 预构建制品解包失败"; rollback_release_stamp; exit 1
   fi
   sudo -n chown -R geohot:geohot "$APP_ROOT/apps/web/build"
   echo "web: 制品已落盘（$(sudo -n du -sh "$APP_ROOT/apps/web/build" | cut -f1)）"
@@ -413,6 +458,7 @@ if ! sudo -u geohot env BASE_PATH="$BASE_PATH" bash -lc "cd $APP_ROOT && npm run
   else
     echo "rollback: 没找到快照包，源码仍是本次上传的版本（手工还原见 DEPLOYMENT.md）"
   fi
+  rollback_release_stamp
   exit 1
 fi
 tail -3 /tmp/deploy-build.log
@@ -570,10 +616,11 @@ grep -E '^(  ✗|✗)' /tmp/deploy-verify.log | head -20
 tail -5 /tmp/deploy-verify.log
 if [ "$VERIFY_RC" != "0" ]; then
   # 验没通过时，机器上写着「这次部署的 rev」的指纹会骗人：health 报新提交、跑的可能是旧的。
-  # 把它还原成上线前那份，并把回滚命令打出来（别再让人去翻 DEPLOYMENT.md 里那一条）。
-  if [ -f "$APP_ROOT/.env.bak-release" ]; then
-    cp -a "$APP_ROOT/.env.bak-release" "$APP_ROOT/.env" && chown geohot:geohot "$APP_ROOT/.env"
-    echo "release: 验收没过，.env 的 AIHOT_RELEASE 已还原（指纹不再自称本次提交）"
+  # 只还原版本标记（.env 的 AIHOT_RELEASE 一行与 .release），绝不整份覆盖 .env —— 否则部署窗口内
+  # 别人写入的 Resend / SMTP 配置会被一起抹掉（2026-12-27 23:55 实证）。回滚命令照旧打印。
+  if [ "$RELEASE_STAMPED" = 1 ]; then
+    rollback_release_stamp
+    echo "release: 验收没过，只还原 .env 的 AIHOT_RELEASE 一行与 .release（Resend / SMTP 等其它键保持现状）"
   fi
   [ -n "$SNAPSHOT" ] && echo "rollback: sudo tar -xzf $SNAPSHOT -C $(dirname "$APP_ROOT") && sudo chown -R geohot:geohot $APP_ROOT && sudo systemctl restart $(echo $UNITS)"
 fi
