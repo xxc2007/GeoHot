@@ -1,6 +1,28 @@
 {
-  "latestVersion": "2026-12-27T21:45",
+  "latestVersion": "2026-12-27T22:45",
   "releases": [
+    {
+      "date": "2026-12-27",
+      "time": "22:45",
+      "major": false,
+      "kind": "优化",
+      "title": "登录成功提示改为顶部绿条",
+      "body": [
+        "验证码登录成功后不再全屏接管页面，改为顶部居中的绿色提示条：显示账号、同步状态与账号与同步入口。",
+        "提示条不遮挡正文，可点关闭、按 Esc 或 8 秒后自动收起；悬停或键盘聚焦时暂停计时，原账号面板不变。"
+      ],
+      "en": {
+        "title": "Sign-in success becomes a slim top bar",
+        "body": [
+          "After the email code is accepted, the page is no longer taken over by a full-screen success view: a slim green bar appears at the top centre with the account, sync state and the Account & sync entry.",
+          "The bar leaves the article readable and can be dismissed with its close button, Escape, or automatically after 8 seconds; it stays while hovered or keyboard-focused, and the account panel is unchanged."
+        ]
+      },
+      "tags": [
+        "account",
+        "web"
+      ]
+    },
     {
       "date": "2026-12-27",
       "time": "21:45",

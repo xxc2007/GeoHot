@@ -27,12 +27,15 @@ test("poster dialog has long-image states in both languages", () => {
 test("sign-in success screen copy exists in both languages and is distinct from the account panel", () => {
   for (const lang of ["zh", "en"] as const) {
     const c = accountCopy[lang];
-    for (const key of ["successTitle", "successLead", "successContinue", "successManage", "successSynced", "successSyncing", "successSyncPending", "successCloseAria"] as const) {
+    for (const key of ["successTitle", "successManage", "successSynced", "successSyncing", "successSyncPending", "successCloseAria"] as const) {
       assert.equal(typeof c[key], "string", `${lang} ${key}`);
       assert.ok(c[key].length > 0, `${lang} ${key} must not be empty`);
     }
     assert.notEqual(c.successTitle, c.titleAccount, `${lang}: success title must differ from the account panel title`);
-    assert.notEqual(c.successContinue, c.successManage, `${lang}: the two exits must be distinguishable`);
+    assert.equal(c.successManage, c.titleAccount, `${lang}: the bar opens the account panel by its own name`);
+    // The old full-screen copy is gone: the notice is a slim top bar, not a landing page.
+    assert.equal("successLead" in c, false);
+    assert.equal("successContinue" in c, false);
   }
   assert.equal(accountCopy.zh.successTitle, "登录成功");
   assert.match(accountCopy.en.successTitle, /signed in/i);

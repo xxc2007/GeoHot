@@ -99,9 +99,11 @@ export function AccountDialog() {
   const c = copySet[locale];
   const open = view.panelOpen;
   const [step, setStep] = useState<Step>("email");
-  // True only right after a code was accepted: shows the green full-screen success page instead of the
-  // account management panel. "Continue reading" closes it; "Account & sync" switches to the panel.
+  // True right after a code was accepted: shows a slim green success notice at the top centre of the
+  // page (non-modal) instead of the management panel. "Account & sync" in the bar opens the panel, and
+  // the sidebar/More entry keeps working as before. Dismissed by the close button, Escape or after 8 s.
   const [justVerified, setJustVerified] = useState(false);
+  const [successHold, setSuccessHold] = useState(false);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -118,7 +120,6 @@ export function AccountDialog() {
   const codeRef = useRef<HTMLInputElement>(null);
   const confirmCodeRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const successContinueRef = useRef<HTMLButtonElement>(null);
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -133,7 +134,6 @@ export function AccountDialog() {
     setConfirmSent(false);
     setConfirmCode("");
     setConfirmCooldown(0);
-    setJustVerified(false);
   };
 
   useEffect(() => {
@@ -141,6 +141,11 @@ export function AccountDialog() {
       resetForm();
       setEmail("");
     }
+  }, [open]);
+
+  // Opening the account panel (sidebar, More page) always takes over from the success notice.
+  useEffect(() => {
+    if (open) setJustVerified(false);
   }, [open]);
 
   useEffect(() => {
@@ -194,10 +199,25 @@ export function AccountDialog() {
     return focusWhenReady(() => confirmCodeRef.current);
   }, [open, confirmSent]);
 
+  // The success bar is a status notice, not a dialog: no focus trap or scroll lock, but Escape dismisses
+  // it and it folds away on its own after 8 s (paused while the pointer or keyboard focus is on it).
+  const showSuccessBar = view.ready && view.signedIn && justVerified;
   useEffect(() => {
-    if (!open || !justVerified) return;
-    return focusWhenReady(() => successContinueRef.current ?? closeRef.current);
-  }, [open, justVerified]);
+    if (!showSuccessBar) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setJustVerified(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showSuccessBar]);
+  useEffect(() => {
+    if (!showSuccessBar || successHold) return;
+    const timer = window.setTimeout(() => setJustVerified(false), 8000);
+    return () => window.clearTimeout(timer);
+  }, [showSuccessBar, successHold]);
 
   const sendCode = async (target: string, resend: boolean) => {
     setBusy(true);
@@ -239,8 +259,11 @@ export function AccountDialog() {
       setCode("");
       setCooldown(0);
       // Only if the reader is still looking at the dialog; closing it mid-request should not pop the
-      // success page on the next open.
-      if (openRef.current) setJustVerified(true);
+      // success notice on the next open. The dialog closes first, then the top bar appears over the page.
+      if (openRef.current) {
+        closeAccountPanel();
+        setJustVerified(true);
+      }
     } catch (err) {
       setError(errorText(err, c));
     } finally {
@@ -481,103 +504,81 @@ export function AccountDialog() {
     );
   }
 
-  // The instant after a verification code is accepted: a green full-screen success page, not the
-  // management panel. Reopening the account entry later (or tapping "Account & sync" below) shows the panel.
-  const showSuccess = open && view.ready && view.signedIn && justVerified;
   const syncSummary = view.status === "syncing" ? c.successSyncing
     : view.status === "idle" && !view.pending && view.syncedAt ? c.successSynced
     : c.successSyncPending;
 
-  const successView = (
-    <div className="relative flex h-full w-full flex-col overflow-y-auto bg-[linear-gradient(160deg,#1f7a58_0%,#2f8a62_48%,#176b75_100%)] text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 size-[340px] rounded-full bg-white/10 blur-2xl" />
-      <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -left-20 size-[300px] rounded-full bg-[#bff0d4]/15 blur-2xl" />
-      <div className="relative flex items-center justify-between px-5 pb-2 pt-[max(16px,env(safe-area-inset-top))] sm:px-8 sm:pt-6">
-        <div className="flex items-center gap-2.5">
-          <span className="size-2.5 rounded-full bg-[#bff0d4]" aria-hidden="true" />
-          <span className="text-[15px] font-bold tracking-wide">GEOHOT</span>
-        </div>
-        <button
-          ref={closeRef}
-          type="button"
-          aria-label={c.successCloseAria}
-          onClick={closeAccountPanel}
-          className="grid size-9 place-items-center rounded-full bg-white/15 text-white/90 transition-colors hover:bg-white/25 hover:text-white"
-        >
-          <IconClose size={17} />
-        </button>
-      </div>
-      <div className="relative flex flex-1 flex-col items-center justify-center px-6 py-10 text-center sm:px-10">
-        <div className="anim-pop-in grid size-24 place-items-center rounded-full bg-white text-[#1f7a58] shadow-[0_18px_40px_rgba(0,0,0,0.18)] sm:size-28">
-          <svg viewBox="0 0 52 52" className="size-12 sm:size-14" fill="none" aria-hidden="true">
-            <path d="M14 27.5 22.5 36 38.5 18" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" pathLength={1} className="anim-draw" />
-          </svg>
-        </div>
-        <p className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[12px] font-medium tracking-wide text-white/90">
-          <span className="size-1.5 rounded-full bg-[#bff0d4]" aria-hidden="true" /> {syncSummary}
-        </p>
-        <h2 id="account-success-title" className="mt-4 text-[28px] font-bold leading-tight sm:text-[34px]">{c.successTitle}</h2>
-        <p className="mt-3 max-w-[430px] text-[14px] leading-relaxed text-white/85 sm:text-[15px]">{c.successLead}</p>
-        <div className="mt-6 flex max-w-full items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-[13.5px] font-medium text-white sm:text-[14px]">
-          <IconUsers size={16} className="shrink-0 text-white/85" />
-          <span className="truncate">{view.email}</span>
-        </div>
-        <div className="mt-8 flex w-full max-w-[360px] flex-col gap-2.5 sm:mt-10">
-          <button
-            ref={successContinueRef}
-            type="button"
-            onClick={closeAccountPanel}
-            className="inline-flex h-12 w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#1c6a52] shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition-[background-color,transform] hover:bg-[#f2fbf6] active:scale-[0.99]"
-          >
-            {c.successContinue}
-          </button>
-          <button
-            type="button"
-            onClick={() => setJustVerified(false)}
-            className="inline-flex h-12 w-full items-center justify-center gap-1.5 rounded-full border border-white/45 bg-white/10 text-[14.5px] font-medium text-white transition-colors hover:bg-white/20"
-          >
-            <IconUsers size={16} /> {c.successManage}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  const openPanelFromBar = () => {
+    setJustVerified(false);
+    openAccountPanel();
+  };
 
   return (
-    <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={180}>
-      <div
-        className={
-          showSuccess
-            ? "fixed inset-0 z-[70] overflow-hidden"
-            : "fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
-        }
-      >
-        {showSuccess ? (
+    <>
+      <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={180}>
+        <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+          <button type="button" aria-label={c.closeAria} tabIndex={-1} className="absolute inset-0 bg-[rgba(8,14,15,0.5)] backdrop-blur-[2px]" onClick={closeAccountPanel} />
           <div
             ref={dialogRef}
             role="dialog"
             aria-modal="true"
-            aria-labelledby="account-success-title"
-            data-account-success="true"
-            className="account-success anim-fade-in h-full w-full"
+            aria-labelledby="account-dialog-title"
+            className="anim-sheet-in relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet border border-line bg-surface p-5 text-left shadow-[0_-12px_40px_rgba(0,0,0,0.18)] sm:mx-4 sm:max-w-[420px] sm:rounded-sheet sm:shadow-[0_12px_40px_rgba(0,0,0,0.18)]"
           >
-            {successView}
+            {body}
           </div>
-        ) : (
-          <>
-            <button type="button" aria-label={c.closeAria} tabIndex={-1} className="absolute inset-0 bg-[rgba(8,14,15,0.5)] backdrop-blur-[2px]" onClick={closeAccountPanel} />
-            <div
-              ref={dialogRef}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="account-dialog-title"
-              className="anim-sheet-in relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet border border-line bg-surface p-5 text-left shadow-[0_-12px_40px_rgba(0,0,0,0.18)] sm:mx-4 sm:max-w-[420px] sm:rounded-sheet sm:shadow-[0_12px_40px_rgba(0,0,0,0.18)]"
-            >
-              {body}
+        </div>
+      </Presence>
+
+      {/* Login success: a slim, non-modal notice pinned to the top centre (GitHub-style flash notice)
+          instead of a full-screen takeover. The page behind stays scrollable and usable; the notice
+          carries the account, sync status, the account-panel entry and a dismiss button. */}
+      <Presence show={showSuccessBar} enter="anim-drop-in" exit="anim-fade-out" duration={160}>
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 top-0 z-[80] flex justify-center px-3 pt-[max(12px,env(safe-area-inset-top))] sm:px-6 sm:pt-5"
+        >
+          <div
+            data-account-success="true"
+            onPointerEnter={() => setSuccessHold(true)}
+            onPointerLeave={() => setSuccessHold(false)}
+            onFocusCapture={() => setSuccessHold(true)}
+            onBlurCapture={() => setSuccessHold(false)}
+            className="pointer-events-auto flex max-w-[calc(100vw-24px)] items-center gap-2 rounded-[20px] bg-[#1f7a58] py-2 pl-2.5 pr-1.5 text-white shadow-[0_10px_30px_rgba(9,38,28,0.24)] ring-1 ring-black/5 sm:max-w-[calc(100vw-48px)] sm:gap-3 sm:rounded-full sm:pl-3.5 sm:pr-2"
+          >
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white text-[#1f7a58]" aria-hidden="true">
+              <svg viewBox="0 0 20 20" className="size-3.5" fill="none">
+                <path d="M4.8 10.4 8.2 13.8 15.2 6.4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" pathLength={1} className="anim-draw" />
+              </svg>
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
+              <span className="whitespace-nowrap text-[13.5px] font-semibold leading-5">{c.successTitle}</span>
+              <span className="truncate text-[12px] leading-4 text-white/80 sm:text-[12.5px] sm:leading-5">
+                {view.email}
+                <span className="mx-1 text-white/35" aria-hidden="true">·</span>
+                {syncSummary}
+              </span>
             </div>
-          </>
-        )}
-      </div>
-    </Presence>
+            <span className="hidden h-4 w-px shrink-0 bg-white/25 sm:block" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={openPanelFromBar}
+              className="shrink-0 whitespace-nowrap rounded-full px-2 py-1.5 text-[12.5px] font-medium text-white/95 transition-colors hover:bg-white/15 sm:px-2.5"
+            >
+              {c.successManage}
+            </button>
+            <button
+              type="button"
+              onClick={() => setJustVerified(false)}
+              aria-label={c.successCloseAria}
+              className="grid size-7 shrink-0 place-items-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white"
+            >
+              <IconClose size={14} />
+            </button>
+          </div>
+        </div>
+      </Presence>
+    </>
   );
 }
