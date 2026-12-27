@@ -47,7 +47,7 @@ export function stamp(at: string | Date, now = Date.now()): string {
   return `${day.slice(0, 4) === beijingDate(now).slice(0, 4) ? day.slice(5) : day} ${beijingTime(at)}`;
 }
 
-const linkText = (title: string) => title.replace(/([[\]])/g, "\\$1");
+const linkText = (title: string) => title.replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/\]/g, "\\]");
 const categoryLabel = (key: string | null) => (key && key in CATEGORY_LABELS ? CATEGORY_LABELS[key as PublicApiCategoryKey] : null);
 
 function itemLines(items: V1ItemPayload[], lang: SiteLang = "zh"): string[] {
