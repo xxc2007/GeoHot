@@ -57,11 +57,11 @@
 
 ## 全文长图
 
-- 头部改为与 OG 卡同构：左侧字标 + 日期、分类 kicker、标题（70/60/52/44 px，正常换行不切断英文单词）、原题与 meta；右侧 156 px 色带（评分 badge 或分类）。标题上方与色带不重复展示同一分类。
-- 来源行不再重复已在来源名里出现的作者/机构（例：来源「CGTN · 世界」不再额外拼一次「CGTN」）。
+- 头部改为与 OG 卡同构：左侧字标 + 日期、分类 kicker、标题（按视觉宽度规划字号，优先整行、避免单字成行，正常换行不切断英文单词）、原题与 meta；右侧 156 px 色带（评分 badge 或分类）。标题上方与色带不重复展示同一分类。
+- 来源行不再重复已在来源名里出现的作者/机构（例：来源「CGTN · 世界」不再额外拼一次「CGTN」）；论文的长作者名单单独一行并截断为一行，避免占满头部。
 - 正文、导读卡、图片、长文提示、页脚二维码等既有逻辑不变；页脚标题行加入圆环标记，配色对齐令牌。
 
 ## 版式守卫
 
-- 模板版本是缓存键的一部分，改版必须 bump：`OG_TEMPLATE_VERSION`（og-2026-12-27.4）、`POSTER_TEMPLATE_VERSION`（poster-2026-12-27.2）、`LONG_POSTER_TEMPLATE_VERSION`（long-poster-2026-12-27.3）。
+- 模板版本是缓存键的一部分，改版必须 bump：`OG_TEMPLATE_VERSION`（og-2026-12-27.4）、`POSTER_TEMPLATE_VERSION`（poster-2026-12-27.2）、`LONG_POSTER_TEMPLATE_VERSION`（long-poster-2026-12-28.4）。
 - 测试：`tests/og-card-design.test.ts`（视觉宽度截断、标题分档、色带配色、真实渲染 1200×630 PNG 与 ETag 变化）；`tests/long-poster.test.ts`、`tests/long-poster-route.test.ts`；`tests/og-capacity.test.ts`、`tests/og-cache.test.ts`、`tests/media-performance.test.ts` 做回归。

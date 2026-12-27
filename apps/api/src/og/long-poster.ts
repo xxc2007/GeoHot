@@ -36,11 +36,11 @@ import {
   type PosterBlock,
   type PosterTypography,
 } from "@aihot/backend/publication/poster-content";
-import { fonts, geoBand, geoMarker, h, wordmark, SITE_HOST, type Node } from "./render.ts";
+import { clampToBox, fonts, geoBand, geoMarker, h, textWidthPx, wordmark, SITE_HOST, type Node } from "./render.ts";
 import { ogRenderCapacity } from "./capacity.ts";
 import { encodePngFromRgb } from "./png.ts";
 
-export const LONG_POSTER_TEMPLATE_VERSION = "long-poster-2026-12-27.3";
+export const LONG_POSTER_TEMPLATE_VERSION = "long-poster-2026-12-28.4";
 export const LONG_POSTER_WIDTH = 1080;
 /** Height cap for one PNG. Keeps every phone browser able to decode the saved image; above this the poster
  *  stops at an item boundary and states how much was shown + how to read the rest. */
@@ -404,14 +404,33 @@ function noticeHeight(text: string, gap: number): number {
   return 48 + countTextLines(text, 28, CONTENT_W - 56) * 28 * 1.7 + gap * 1.2;
 }
 
+/**
+ * Pick a header title size that fills whole lines instead of leaving a one-character widow. The left
+ * column is 802 px wide; prefer the largest size that fits in two estimated lines, then three, then
+ * fall back to 38 px so very long headlines stay inside the header rather than pushing the body down.
+ */
+export function headerTitlePlan(rawTitle: string): { size: number; title: string } {
+  const title = rawTitle.replace(/\s+/g, " ").trim();
+  const em = textWidthPx(title, 1);
+  const maxWidth = LONG_POSTER_WIDTH - 156 - PAD_X - 50;
+  for (let size = 70; size >= 44; size -= 4) {
+    if (em * size <= maxWidth * 0.96 * 2) return { size, title };
+  }
+  for (let size = 52; size >= 38; size -= 4) {
+    if (em * size <= maxWidth * 0.96 * 3) return { size, title };
+  }
+  return { size: 38, title };
+}
+
 function headerNode(data: LongPosterData, L: PosterLabels): Node {
-  const titleLen = [...data.title].length;
-  const titleSize = titleLen > 84 ? 44 : titleLen > 48 ? 52 : titleLen > 26 ? 60 : 70;
-  const metaParts = [`${L.source}：${data.source}`];
+  const { size: titleSize } = headerTitlePlan(data.title);
+  const metaParts = [`${L.source}：${data.source}`, `${L.published} ${data.published}`];
   // Do not repeat an author/outlet that the source label already names (e.g. source "CGTN · 世界" + author "CGTN").
+  // A paper's author list can run to many names; keep it on one clamped line so it never crowds the header.
   const author = data.author?.trim();
-  if (author && !data.source.includes(author)) metaParts.push(author);
-  metaParts.push(`${L.published} ${data.published}`);
+  const authorLine = author && !data.source.includes(author)
+    ? `${data.lang === "en" ? "By" : "作者"}：${clampToBox(author, 24, LONG_POSTER_WIDTH - 156 - PAD_X - 50, 1)}`
+    : null;
   // Same rule as the OG cards: a score lives in the right-hand brand band and the section label sits
   // above the headline; without a score the band carries the section label itself.
   const bandBadge = data.score !== null
@@ -441,6 +460,9 @@ function headerNode(data: LongPosterData, L: PosterLabels): Node {
           ? h("div", { display: "flex", marginTop: 22, fontSize: 28, lineHeight: 1.5, color: "#778588", whiteSpace: "pre-wrap" }, data.originalTitle)
           : null,
         h("div", { display: "flex", marginTop: 30, fontSize: 26, lineHeight: 1.6, color: MUTED, whiteSpace: "pre-wrap" }, metaLine),
+        authorLine
+          ? h("div", { display: "flex", marginTop: 8, fontSize: 24, lineHeight: 1.5, color: MUTED, whiteSpace: "pre-wrap" }, authorLine)
+          : null,
       ].filter(Boolean)),
       geoBand({ width: 156, color: ACCENT, kicker: data.kicker, badge: bandBadge, padding: "64px 0 46px" }),
     ],

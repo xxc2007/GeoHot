@@ -14,6 +14,7 @@ import {
   ACCENT,
   OG_TEMPLATE_VERSION,
 } from "../apps/api/src/og/render.ts";
+import { headerTitlePlan } from "../apps/api/src/og/long-poster.ts";
 
 test("clampToBox budgets visual width (not raw characters), ends with one ellipsis and never splits an English word", () => {
   const zh = "日本、韩国和欧盟对美国通过的《出口管制现代化法》（Export Controls Modernization Act of 2026）表达关切，认为该法案可能削弱各自政策自主权、扰乱全球半导体供应链并冲击本国芯片产业。";
@@ -43,6 +44,15 @@ test("headlinePlan scales the display type down with length and clamps to its li
   assert.ok(long.title.endsWith("…") || textWidthPx(long.title, long.size) <= 896 * long.maxLines);
   assert.ok(long.title.length > 12);
   assert.ok(short.title.length > 0 && mid.title.length > 0);
+});
+
+test("long-poster header picks a title size that avoids a one-character widow", () => {
+  const plan = headerTitlePlan("西北太平洋热带气旋最大强度时降水向陆迁移59.83公里/十年");
+  // 802 px of usable left-column width; the planned size must fit the 31-character title in two lines.
+  assert.ok(plan.size >= 44 && plan.size <= 70, `unexpected size ${plan.size}`);
+  assert.ok(textWidthPx(plan.title, plan.size) <= 802 * 2, "title should fit the two-line budget");
+  const short = headerTitlePlan("一周大事，一次看清");
+  assert.equal(short.size, 70);
 });
 
 test("band colours stay in the editorial palette and CJK detection is reliable", () => {
