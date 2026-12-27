@@ -3,7 +3,7 @@ import { Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/topic";
 import type { FeedItemSummary } from "@aihot/contracts/site";
 import { loadOr404, withLang } from "../lib/api.server";
-import { breadcrumbLd, pageMeta, titled } from "../lib/seo";
+import { breadcrumbLd, collectionPageLd, pageMeta, titled } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/topic";
 import { Pagination } from "../features/feed/DayList";
@@ -58,7 +58,16 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
     image: `/og/topics/${topic.slug}.png`,
     noindex: !topic.indexable,
     locale,
-    jsonLd: breadcrumbLd([{ name: SITE.name, path: "/" }, { name: c.breadcrumbTopics, path: "/topics" }, { name: topic.name, path: `/topics/${topic.slug}` }]),
+    jsonLd: [
+      collectionPageLd({
+        name: topic.name,
+        description: topic.definition,
+        path: page > 1 ? `/topics/${topic.slug}/page/${page}` : `/topics/${topic.slug}`,
+        locale,
+        items: loaderData.data.items.slice(0, 20).map((it) => ({ name: it.title, path: `/items/${it.id}` })),
+      }),
+      breadcrumbLd([{ name: SITE.name, path: "/" }, { name: c.breadcrumbTopics, path: "/topics" }, { name: topic.name, path: `/topics/${topic.slug}` }]),
+    ],
   });
 }
 

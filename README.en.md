@@ -104,13 +104,13 @@ Paths below are relative to `/geohot/` (English routes under `/geohot/en/`):
 |---|---|
 | `/` · `/en/` · `/all` | Bilingual Selected feed and searchable All Updates archive |
 | `/story/:publicId` · `/items/:id` | Event overviews, reporting timelines, and individual dispatches |
-| `/hot` · `/topics` | Live trending events and ongoing geographic topic hubs |
+| `/hot` · `/stories` · `/topics` | Live trending events, story archive (`/en/stories`) and ongoing geographic topic hubs
 | `/daily` · `/weekly` · `/monthly` | Daily, weekly, and monthly editions plus full archives |
 | `/starred` · `/agent` · `/feedback` | Local browser bookmarks, developer / MCP docs, and reader feedback |
 
-- **RSS**: Selected [`/feed.xml`](https://xxc2007.me/geohot/feed.xml), all updates `/feed/all.xml`, daily `/feed/daily.xml`, plus category feeds.
-- **Public API**: Read-only JSON under `/api/v1/` ([`openapi-v1.json`](https://xxc2007.me/geohot/openapi-v1.json)).
-- **AI Agent MCP**: Native MCP endpoint `/api/mcp` with `/llms.txt` ([integration page](https://xxc2007.me/geohot/agent)); live counts at [site statistics](https://xxc2007.me/geohot/api/site/stats).
+- **RSS**: Selected [`/feed.xml`](https://xxc2007.me/geohot/feed.xml), all updates `/feed/all.xml`, daily `/feed/daily.xml`, plus category feeds; English-ready items also have `/en/feed.xml`, `/en/feed/all.xml` and English category feeds.
+- **Public API**: Read-only JSON under `/api/v1/` (`items` accepts `lang=en`, [`openapi-v1.json`](https://xxc2007.me/geohot/openapi-v1.json)).
+- **AI Agent access**: Native MCP endpoint `/api/mcp`, eleven Agent Markdown endpoints (entry [`/api/v1/agent`](https://xxc2007.me/geohot/api/v1/agent)) with `/llms.txt` and `/en/llms.txt` ([integration page](https://xxc2007.me/geohot/agent)); sitemaps are an index at `/sitemap.xml` (with `/sitemaps/news.xml`); live counts at [site statistics](https://xxc2007.me/geohot/api/site/stats).
 
 ## Reliability and Observability
 

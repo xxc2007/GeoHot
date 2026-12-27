@@ -172,6 +172,46 @@ function pageCache(req: import("node:http").IncomingMessage, res: import("node:h
   }) as typeof res.writeHead;
 }
 
+
+/** Removes duplicate <link rel="modulepreload"> hints (React Router emits entry.client twice). */
+function dedupeModulepreloads(html: string): string {
+  const seen = new Set<string>();
+  return html.replace(/<link\b[^>]*\brel="modulepreload"[^>]*>/g, (tag) => {
+    const href = tag.match(/\bhref="([^"]+)"/)?.[1];
+    if (!href) return tag;
+    if (seen.has(href)) return "";
+    seen.add(href);
+    return tag;
+  });
+}
+
+/** Buffer an SSR HTML document, dedupe its modulepreload hints, then hand the whole body to the original writer. */
+function installHtmlDedupe(res: import("node:http").ServerResponse) {
+  const chunks: Buffer[] = [];
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+  const toBuf = (chunk: unknown, encoding?: unknown): Buffer =>
+    Buffer.isBuffer(chunk) ? chunk
+      : chunk instanceof Uint8Array ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+        : Buffer.from(String(chunk), typeof encoding === "string" ? encoding as BufferEncoding : "utf8");
+  res.write = ((chunk: unknown, encoding?: unknown, cb?: unknown) => {
+    if (chunk !== undefined && chunk !== null && typeof chunk !== "function") chunks.push(toBuf(chunk, encoding));
+    const done = typeof encoding === "function" ? encoding : cb;
+    if (typeof done === "function") (done as () => void)();
+    return true;
+  }) as typeof res.write;
+  res.end = ((chunk?: unknown, encoding?: unknown, cb?: unknown) => {
+    if (chunk !== undefined && chunk !== null && typeof chunk !== "function") chunks.push(toBuf(chunk, encoding));
+    let body = Buffer.concat(chunks).toString("utf8");
+    if (/text\/html/i.test(String(res.getHeader("content-type") ?? ""))) body = dedupeModulepreloads(body);
+    const buf = Buffer.from(body, "utf8");
+    if (res.hasHeader("content-length")) res.setHeader("Content-Length", String(buf.length));
+    origWrite(buf);
+    const done = typeof encoding === "function" ? encoding : cb;
+    return origEnd(typeof done === "function" ? done as () => void : undefined);
+  }) as typeof res.end;
+}
+
 async function handle(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
   const raw = req.url ?? "/";
   const qi = raw.indexOf("?");
@@ -266,6 +306,10 @@ async function handle(req: import("node:http").IncomingMessage, res: import("nod
 
   if ((req.method === "GET" || req.method === "HEAD") && appPath.includes(".") && (await serveStatic(appPath, res))) return;
   pageCache(req, res, appPath);
+  // HTML documents get buffered only long enough to drop duplicate modulepreload hints; JSON single-fetch
+  // data, admin pages and API traffic are untouched.
+  const htmlDoc = (req.method === "GET" || req.method === "HEAD") && !appPath.startsWith("/admin") && !appPath.endsWith(".data");
+  if (htmlDoc) installHtmlDedupe(res);
   return ssr(req, res);
 }
 

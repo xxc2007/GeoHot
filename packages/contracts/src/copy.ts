@@ -31,7 +31,14 @@ export function cjkCount(text: string): number {
  * 表达式，这两处是同一件事。采样长度是判定的的一部分，写在这里而不是留在调用方。
  */
 export function bodyIsChinese(language: string | null, sample: string): boolean {
-  return language === "zh" || (hasChineseCopy(sample.slice(0, 400)) && language !== "en");
+  const declared = language?.toLowerCase().split(/[-_]/)[0];
+  if (declared === "zh") return true;
+  if (declared && !["und", "unknown", "other", "zxx"].includes(declared)) return false;
+  // 与上游 2026-11-23 的规则对齐（issue #478）：长文里只出现「简体中文」这类链接词不算中文稿。
+  // 短文本（标题、短帖）仍然只看有没有汉字；长文要求汉字占字母数 ≥ 10%，且不能夹假名/谚文。
+  if (!/\p{Script=Han}/u.test(sample) || /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(sample)) return false;
+  const letters = (sample.match(/\p{L}/gu) ?? []).length;
+  return letters < 200 || (sample.match(/\p{Script=Han}/gu) ?? []).length / letters >= 0.1;
 }
 
 /** 一行以标签开头（`title_zh: …`）：模型按标签作答的形状，`editorial/writing.ts` 靠它切答复。 */

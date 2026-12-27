@@ -162,7 +162,10 @@ test("an issue whose citations have all been withdrawn is advertised by nothing"
   assert.ok(Math.abs(Date.parse(stamp!) - BACKFILL_CLOSE.getTime()) < 2_000,
     `pubDate 要说窗口合上的那一刻，不是排版那一刻：读到 ${stamp}`);
   assert.ok(Date.parse(stamp!) < Date.now() - 300 * DAY, "pubDate 更不能是今天");
-  const bfMap = (await get("/sitemap.xml")).split("<url>").find((s) => s.includes(`/daily/${DAILY_BACKFILL}`));
+  // /sitemap.xml is now a sitemap index; report pages live in the reports shard.
+  const indexXml = await get("/sitemap.xml");
+  assert.ok(indexXml.includes("/sitemaps/reports.xml"), "the sitemap index points at the reports shard");
+  const bfMap = (await get("/sitemaps/reports.xml")).split("<url>").find((s) => s.includes(`/daily/${DAILY_BACKFILL}`));
   assert.ok(bfMap, "补刊那一期也进了 sitemap");
   assert.ok(!bfMap!.includes(`<lastmod>${BACKFILL_CLOSE.toISOString().slice(0, 10)}`),
     `lastmod 不该把今天才出现的页说成 ${BACKFILL_CLOSE.toISOString().slice(0, 10)}：${bfMap!.match(/<lastmod>[^<]*/)?.[0] ?? ""}`);

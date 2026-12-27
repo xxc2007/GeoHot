@@ -95,10 +95,12 @@ export const ITEM_COLUMNS = sql`
   CASE WHEN p.channel = 'x' THEN tr.body_text END AS zh_text, qt.text_zh AS quoted_zh, qte.text_en AS quoted_en`;
 
 /** Public API listings never render article bodies, X media or story metadata. */
-export type ApiItemRow = Pick<ItemRow, "id" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
+export type ApiItemRow = Pick<ItemRow, "id" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">
+  & Partial<Pick<ItemRow, "revision" | "title_en" | "summary_en" | "reason_en" | "source_name_en" | "english_source_revision">>;
 export const API_ITEM_COLUMNS = sql`
-  p.article_id AS id, p.title, p.original_title, p.summary, s.name AS source_name, p.url,
-  p.published_at, p.discovered_at, p.category, p.score, p.selected, p.reason`;
+  p.article_id AS id, p.title, p.original_title, p.summary, s.name AS source_name, s.name_en AS source_name_en, p.url,
+  p.published_at, p.discovered_at, p.category, p.score, p.selected, p.reason,
+  p.revision, p.title_en, p.summary_en, p.reason_en, p.english_source_revision`;
 export const API_ITEM_FROM = sql`FROM publications p JOIN sources s ON s.id = p.source_id`;
 
 /** A translation of an older revision is left out: the original changed after it (the worker translates it again). */

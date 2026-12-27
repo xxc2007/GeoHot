@@ -1,7 +1,7 @@
 import { Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/topics";
 import { loadOr404, withLang } from "../lib/api.server";
-import { pageMeta } from "../lib/seo";
+import { collectionPageLd, pageMeta } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/topics";
 
@@ -28,10 +28,24 @@ export async function loader({ request }: { request: Request }) {
   );
 }
 
-export function meta({ location }: Route.MetaArgs) {
+export function meta({ loaderData, location }: Route.MetaArgs) {
   const locale = localeFromPath(location.pathname);
   const c = copy[locale];
-  return pageMeta({ title: c.metaTitle, description: c.metaDescription, path: "/topics", image: "/og/pages/topics.png", locale });
+  const topics = loaderData?.topics ?? [];
+  return pageMeta({
+    title: c.metaTitle,
+    description: c.metaDescription,
+    path: "/topics",
+    image: "/og/pages/topics.png",
+    locale,
+    jsonLd: collectionPageLd({
+      name: c.metaTitle,
+      description: c.metaDescription,
+      path: "/topics",
+      locale,
+      items: topics.map((t) => ({ name: locale === "en" ? t.nameEn ?? t.name : t.name, path: `/topics/${t.slug}` })),
+    }),
+  });
 }
 
 export function headers() {

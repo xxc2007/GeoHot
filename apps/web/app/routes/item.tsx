@@ -6,7 +6,7 @@ import { Link, useLoaderData, useNavigate, useSearchParams } from "react-router"
 import type { Route } from "./+types/item";
 import type { SiteItemDetail } from "@aihot/contracts/site";
 import { apiGet, loadOr404, withLang } from "../lib/api.server";
-import { breadcrumbLd, pageMeta, siteUrl, strictEnglish, titled } from "../lib/seo";
+import { breadcrumbLd, newsArticleLd, pageMeta, siteUrl, strictEnglish, titled } from "../lib/seo";
 import { fullDateTime, relativeTime } from "../lib/format";
 import { markRead } from "../lib/local-state";
 import { publicPath } from "../lib/public-path";
@@ -62,11 +62,25 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
     enAvailable: item.textLocale === "en",
     noindex: !item.indexable || (locale === "en" && strictEnglish() && item.textLocale !== "en"),
     locale,
-    jsonLd: breadcrumbLd([
-      { name: SITE.name, path: "/" },
-      { name: item.selected ? c.crumbSelected : c.crumbAll, path: item.selected ? "/" : "/all" },
-      { name: noEnglish ? c.metaNoEnglishTitle : item.title, path: `/items/${item.id}` },
-    ]),
+    jsonLd: [
+      newsArticleLd({
+        title: noEnglish ? c.metaNoEnglishTitle : item.title,
+        description: noEnglish ? c.metaNoEnglishDescription : item.summary,
+        path: `/items/${item.id}`,
+        locale,
+        datePublished: item.publishedAt ?? item.discoveredAt,
+        dateModified: item.timelineAt ?? item.discoveredAt,
+        originalUrl: item.links?.original ?? null,
+        image: `/og/items/${item.id}.png`,
+        section: item.category ?? null,
+        authorName: item.author ?? item.source?.name ?? null,
+      }),
+      breadcrumbLd([
+        { name: SITE.name, path: "/" },
+        { name: item.selected ? c.crumbSelected : c.crumbAll, path: item.selected ? "/" : "/all" },
+        { name: noEnglish ? c.metaNoEnglishTitle : item.title, path: `/items/${item.id}` },
+      ]),
+    ],
   });
 }
 
@@ -275,6 +289,22 @@ export default function ItemPage() {
         <>
           <MenuItem icon={<IconShare size={15} />} onSelect={() => { close(); void share(); }}>{c.shareLink}</MenuItem>
           <MenuItem icon={<IconImage size={15} />} onSelect={() => { close(); openPoster(); }}>{c.makePoster}</MenuItem>
+          <MenuItem
+            icon={<IconCopy size={15} />}
+            onSelect={async () => {
+              close();
+              try {
+                const lines = [item.title, "", ...(item.summary ? [item.summary] : []), "", `${item.source?.name ?? SITE.name} · ${siteUrl()}${localeAppPath(`/items/${item.id}`, locale)}`];
+                if (item.links?.original) lines.push(item.links.original);
+                await navigator.clipboard.writeText(lines.join("\n"));
+                setToast(c.toastSummaryCopied);
+              } catch {
+                setToast(c.copyFailed);
+              }
+            }}
+          >
+            {c.copySummary}
+          </MenuItem>
           <MenuItem
             icon={<IconCopy size={15} />}
             onSelect={async () => {

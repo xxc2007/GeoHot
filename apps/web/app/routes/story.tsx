@@ -5,7 +5,7 @@ import type { Route } from "./+types/story";
 import type { StoryDetail, StoryReportView } from "@aihot/contracts/site";
 import { hasChineseCopy } from "@aihot/contracts/copy";
 import { ApiRedirect, loadOr404, withLang } from "../lib/api.server";
-import { breadcrumbLd, pageMeta, strictEnglish, titled } from "../lib/seo";
+import { breadcrumbLd, collectionPageLd, pageMeta, strictEnglish, titled } from "../lib/seo";
 import { beijingDate, beijingTime, monthDayTime, shortSourceName } from "../lib/format";
 import { localeAppPath, localeFromPath, useLocale, type Locale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/story";
@@ -51,7 +51,16 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
     enAvailable: s.textLocale === "en",
     type: "article",
     locale,
-    jsonLd: breadcrumbLd([{ name: SITE.name, path: "/" }, { name: c.crumbHot, path: "/hot" }, { name: noEnglish ? c.metaNoEnglishTitle : s.title, path: `/story/${s.publicId}` }]),
+    jsonLd: [
+      collectionPageLd({
+        name: noEnglish ? c.metaNoEnglishTitle : s.title,
+        description: noEnglish ? c.metaNoEnglishDescription : (s.digest ?? s.summary)?.slice(0, 150),
+        path: `/story/${s.publicId}`,
+        locale,
+        items: s.timeline.slice(0, 20).map((r) => ({ name: r.title, path: `/items/${r.id}` })),
+      }),
+      breadcrumbLd([{ name: SITE.name, path: "/" }, { name: c.crumbHot, path: "/hot" }, { name: noEnglish ? c.metaNoEnglishTitle : s.title, path: `/story/${s.publicId}` }]),
+    ],
   });
 }
 

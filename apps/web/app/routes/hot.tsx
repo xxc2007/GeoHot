@@ -3,7 +3,7 @@ import type { Route } from "./+types/hot";
 import type { HotEntryView, HotResponse } from "@aihot/contracts/site";
 import { loadOr404, withLang } from "../lib/api.server";
 import { hasChineseCopy } from "@aihot/contracts/copy";
-import { pageMeta } from "../lib/seo";
+import { collectionPageLd, pageMeta } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/hot";
 import { shortSourceName } from "../lib/format";
@@ -34,6 +34,13 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
     path: "/hot",
     image: "/og/pages/hot.png",
     locale,
+    jsonLd: collectionPageLd({
+      name: c.metaTitle,
+      description,
+      path: "/hot",
+      locale,
+      items: (hot?.entries ?? []).slice(0, 10).map((e) => ({ name: e.story.title, path: `/story/${e.story.publicId}` })),
+    }),
   });
 }
 
@@ -300,13 +307,18 @@ export default function HotPage() {
             )}
           </p>
         </div>
-        {hot.computedAt && (
-          <p className="text-[12px] text-ink-4">
-            {c.updatedPre}
-            <span className="num">{c.updatedAt(hot.computedAt)}</span>
-            {c.updatedPost}
-          </p>
-        )}
+        <div className="flex flex-col items-start gap-1.5 lg:items-end">
+          {hot.computedAt && (
+            <p className="text-[12px] text-ink-4">
+              {c.updatedPre}
+              <span className="num">{c.updatedAt(hot.computedAt)}</span>
+              {c.updatedPost}
+            </p>
+          )}
+          <Link to={localeAppPath("/stories", locale)} className="text-[12.5px] font-medium text-accent hover:underline">
+            {c.archiveLink} →
+          </Link>
+        </div>
       </header>
       {/* 读取层已按 /en 投影事件标题/摘要/进展；只有榜上真有条目回退中文时才标注。 */}
       {locale === "en" && hot.entries.some((e) => e.textLocale !== "en") && <p className={`text-[12.5px] text-ink-4 mt-1`}>{c.chineseNotice}</p>}

@@ -21,7 +21,7 @@ import { itemAvailability } from "@aihot/backend/publication/availability";
 import { listTopicSummariesFor, loadTopicPage, topicGroups } from "@aihot/backend/publication/topics";
 import { registerFeedback } from "./feedback.ts";
 
-import { loadHot, loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
+import { listStoryArchive, loadHot, loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
 import { listReports, loadReport, reportNavigation, loadReportNavigation, loadReportMonth, type ReportKind } from "@aihot/backend/publication/reports";
 import type { SiteLang } from "@aihot/contracts/site";
 import { isSiteLang } from "@aihot/backend/publication/english-policy";
@@ -198,6 +198,16 @@ export function registerSite(app: FastifyInstance) {
 
   app.get("/api/site/meta", siteHandler(async (req, reply) => {
     return sendJsonWithEtag(req, reply, siteMeta(), { etagPrefix: "meta", cacheControl: "public, max-age=60, s-maxage=60" });
+  }));
+
+  // Public event archive (/stories): paginated, cached 5 minutes in-process and at the edge.
+  app.get("/api/site/stories-archive", siteHandler(async (req, reply) => {
+    const q = looseQuery(req);
+    const lang = parseLang(q);
+    const page = Number(q.page);
+    if (q.page !== undefined && (!/^\d+$/.test(q.page) || page < 1 || page > 400)) throw new BadRequest("invalid page");
+    const data = await listStoryArchive({ page: page || 1, pageSize: 30, lang });
+    return sendJsonWithEtag(req, reply, data, { etagPrefix: "stories-archive", cacheControl: "public, max-age=60, s-maxage=300, stale-while-revalidate=600" });
   }));
 
   if (FEATURES.codexResetMonitor) registerCodexReset(app);

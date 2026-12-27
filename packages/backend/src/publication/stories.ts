@@ -8,8 +8,10 @@ import { behindSources, sourceClocks } from "../events/hot.ts";
 import { storyReports, type StoryReport } from "../events/story-reports.ts";
 import { storyStatusFor } from "../events/digest.ts";
 import { itemUrl, storyApiUrl, storyUrl } from "./links.ts";
-import { hasChineseCopy } from "@aihot/contracts/copy";
+import { CJK_COPY_PATTERN, hasChineseCopy } from "@aihot/contracts/copy";
 import { releasedCondition } from "./items.ts";
+import { FACT_MEMBER_ROLES } from "./rules.ts";
+import { englishReadyCondition } from "./readiness-en.ts";
 import { englishTextMode, textLocaleOf } from "./english-policy.ts";
 import { sourceNameFor } from "./source-name.ts";
 import { SITE } from "@aihot/industry/site";
@@ -360,4 +362,108 @@ export async function v1Story(storyId: number) {
       related: neighbors.filter((n) => n.relation === "related"),
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Event archive (/stories): the crawlable hub for multi-source stories
+// ---------------------------------------------------------------------------
+
+export interface StoryArchiveItem {
+  publicId: string;
+  title: string;
+  summary: string | null;
+  latestAt: string;
+  firstReportAt: string | null;
+  reportCount: number;
+  sourceCount: number;
+  status: "active" | "watching" | "settled";
+}
+
+export interface StoryArchivePage {
+  page: number;
+  pageSize: number;
+  pageCount: number;
+  total: number;
+  items: StoryArchiveItem[];
+  lang: SiteLang;
+}
+
+const ARCHIVE_TTL_MS = 5 * 60_000;
+const archiveCache = new Map<string, { at: number; data: StoryArchivePage }>();
+const archivePending = new Map<string, Promise<StoryArchivePage>>();
+
+/**
+ * The public event archive: stories with at least one released report, newest first.
+ * zh uses the Chinese title gate and the normal release gate; en requires English-ready members and an
+ * English event title, so an English archive never falls back to Chinese titles.
+ */
+export async function listStoryArchive(opts: { page?: number; pageSize?: number; lang?: SiteLang } = {}): Promise<StoryArchivePage> {
+  const lang: SiteLang = opts.lang === "en" ? "en" : "zh";
+  const pageSize = Math.min(Math.max(opts.pageSize ?? 30, 1), 60);
+  const page = Math.max(1, Math.min(opts.page ?? 1, 400));
+  const key = `${lang}:${pageSize}:${page}`;
+  const now = Date.now();
+  const hit = archiveCache.get(key);
+  if (hit && now - hit.at < ARCHIVE_TTL_MS) return hit.data;
+  const pending = archivePending.get(key);
+  if (pending) return pending;
+
+  const load = (async (): Promise<StoryArchivePage> => {
+    const readAt = new Date();
+    const en = lang === "en";
+    const titleGate = en
+      ? sql`s.title_en IS NOT NULL AND btrim(s.title_en) <> '' AND s.title_en !~ ${CJK_COPY_PATTERN}`
+      : sql`s.title ~ ${CJK_COPY_PATTERN}`;
+    const memberGate = en
+      ? sql`${englishReadyCondition(readAt, false)} AND p.eligible`
+      : sql`p.visibility = 'public' AND p.eligible AND ${releasedCondition(readAt)}`;
+    const exists = sql`EXISTS (
+      SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+      WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate})`;
+    const [countRow] = await sql<{ total: number }[]>`
+      SELECT count(*)::int AS total FROM stories s
+      WHERE s.merged_into IS NULL AND s.latest_at IS NOT NULL AND ${titleGate} AND ${exists}`;
+    const total = Number(countRow?.total ?? 0);
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    const offset = (page - 1) * pageSize;
+    const rows = total === 0 ? [] : await sql<{
+      public_id: string; title: string; title_en: string | null; summary: string | null; summary_en: string | null;
+      latest_at: Date; first_report_at: Date | null; report_count: number; source_count: number;
+    }[]>`
+      SELECT s.public_id::text AS public_id, s.title, s.title_en, s.summary, s.summary_en, s.latest_at, s.first_report_at,
+        (SELECT count(*)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+          WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate}) AS report_count,
+        (SELECT count(DISTINCT p.source_id)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+          WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate}) AS source_count
+      FROM stories s
+      WHERE s.merged_into IS NULL AND s.latest_at IS NOT NULL AND ${titleGate} AND ${exists}
+      ORDER BY s.latest_at DESC NULLS LAST, s.id DESC
+      LIMIT ${pageSize} OFFSET ${offset}`;
+    const nowMs = Date.now();
+    const data: StoryArchivePage = {
+      page, pageSize, pageCount, total, lang,
+      items: rows.map((r) => {
+        const latest = r.latest_at instanceof Date ? r.latest_at : new Date(r.latest_at);
+        const rawStatus = storyStatusFor(latest, nowMs);
+        return {
+          publicId: r.public_id,
+          title: en ? (r.title_en?.trim() || r.title) : r.title,
+          summary: en ? (r.summary_en?.trim() || r.summary) : r.summary,
+          latestAt: latest.toISOString(),
+          firstReportAt: r.first_report_at ? (r.first_report_at instanceof Date ? r.first_report_at : new Date(r.first_report_at)).toISOString() : null,
+          reportCount: Number(r.report_count ?? 0),
+          sourceCount: Number(r.source_count ?? 0),
+          status: rawStatus === "watching" ? "watching" : rawStatus === "settled" ? "settled" : "active",
+        };
+      }),
+    };
+    archiveCache.set(key, { at: Date.now(), data });
+    if (archiveCache.size > 64) {
+      const oldest = [...archiveCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, archiveCache.size - 48);
+      for (const [k] of oldest) archiveCache.delete(k);
+    }
+    return data;
+  })();
+  archivePending.set(key, load);
+  try { return await load; } finally { archivePending.delete(key); }
 }

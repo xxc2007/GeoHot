@@ -1,7 +1,7 @@
 // RSS routes. Unknown query parameters are accepted and never change content.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { RSS_CACHE_CONTROL } from "@aihot/contracts/http-policy";
-import { dailyFeed, isFeedCategory, itemFeed, reportFeed, type ItemFeedKind } from "@aihot/backend/publication/feeds";
+import { dailyFeed, isFeedCategory, itemFeed, itemFeedEn, reportFeed, type ItemFeedKind } from "@aihot/backend/publication/feeds";
 import { applyPublicHeaders, sendTextWithEtag } from "../http/respond.ts";
 
 async function sendFeed(req: FastifyRequest, reply: FastifyReply, xml: string) {
@@ -57,7 +57,8 @@ export function cachedFeed(key: string, build: () => Promise<string>): Promise<s
 
 export function registerFeeds(app: FastifyInstance) {
   // A preflight gets 204 and the allowed methods; feeds send no CORS headers.
-  for (const url of ["/feed.xml", "/feed/full.xml", "/feed/all.xml", "/feed/daily.xml", "/feed/weekly.xml", "/feed/monthly.xml", "/feed/category/:file", "/feed/full/category/:file"]) {
+  const EN_FEED_URLS = ["/en/feed.xml", "/en/feed/full.xml", "/en/feed/all.xml", "/en/feed/category/:file", "/en/feed/full/category/:file"];
+  for (const url of ["/feed.xml", "/feed/full.xml", "/feed/all.xml", "/feed/daily.xml", "/feed/weekly.xml", "/feed/monthly.xml", "/feed/category/:file", "/feed/full/category/:file", ...EN_FEED_URLS]) {
     app.options(url, async (_req, reply) => reply.code(204).header("Allow", "GET, HEAD, OPTIONS").send());
   }
   const item = (kind: ItemFeedKind) => async (req: FastifyRequest, reply: FastifyReply) => {
@@ -71,6 +72,32 @@ export function registerFeeds(app: FastifyInstance) {
   app.get("/feed.xml", item("selected"));
   app.get("/feed/full.xml", item("selected-full"));
   app.get("/feed/all.xml", item("all"));
+
+  // English feeds: only genuinely English-ready items (strict English gate, independent of ENGLISH_TEXT).
+  const itemEn = (kind: ItemFeedKind) => async (req: FastifyRequest, reply: FastifyReply) => {
+    try {
+      return await sendFeed(req, reply, await cachedFeed(`en:item:${kind}`, () => itemFeedEn(kind, null)));
+    } catch (error) {
+      req.log.error({ err: error }, "feed error");
+      return feedError(reply);
+    }
+  };
+  app.get("/en/feed.xml", itemEn("selected"));
+  app.get("/en/feed/full.xml", itemEn("selected-full"));
+  app.get("/en/feed/all.xml", itemEn("all"));
+  for (const full of [false, true]) {
+    app.get(full ? "/en/feed/full/category/:file" : "/en/feed/category/:file", async (req, reply) => {
+      const file = (req.params as { file: string }).file;
+      const slug = file.replace(/\.xml$/, "");
+      if (!file.endsWith(".xml") || !isFeedCategory(slug)) return reply.code(404).type("text/plain; charset=utf-8").send("Feed not found");
+      try {
+        return await sendFeed(req, reply, await cachedFeed(`en:item:${full ? "selected-full" : "selected"}:${slug}`, () => itemFeedEn(full ? "selected-full" : "selected", slug)));
+      } catch (error) {
+        req.log.error({ err: error }, "feed error");
+        return feedError(reply);
+      }
+    });
+  }
   app.get("/feed/daily.xml", async (req, reply) => {
     try {
       return await sendFeed(req, reply, await cachedFeed("daily", () => dailyFeed()));

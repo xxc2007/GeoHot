@@ -10,8 +10,8 @@ import { CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { deployBase } from "@aihot/contracts/http-policy";
 import { REPO_ROOT, config } from "@aihot/backend/config";
 import { applyPublicHeaders, etagMatches, sendTextWithEtag } from "../http/respond.ts";
-import { sitemapXml } from "@aihot/backend/publication/sitemap";
-import { llmsTxt, cachedLlmsAvailability } from "@aihot/backend/publication/llms";
+import { enSitemapXml, sitemapShardXml, sitemapXml } from "@aihot/backend/publication/sitemap";
+import { cachedLlmsAvailability, llmsTxt, llmsTxtEn } from "@aihot/backend/publication/llms";
 
 const REF = path.join(REPO_ROOT, "reference");
 const ASSETS = path.join(REPO_ROOT, "assets");
@@ -55,22 +55,45 @@ async function sendFile(req: FastifyRequest, reply: FastifyReply, file: string, 
 }
 
 function robotsTxt(): string {
-  // Under a sub-path deployment the rules have to speak about this app's paths: `Disallow: /admin/`
-  // would otherwise describe a route that is not even this site's, while /geohot/admin/ stays unlisted.
-  // Crawlers read the domain-root file, so in the shared-domain deployment this copy is the one the
-  // operator mirrors there — it must still be correct on its own (docs/migration.md 第 2 节).
+  // 站点级 robots.txt（/geohot/robots.txt）。爬虫真正读取的是域名根 robots.txt；本文件与
+  // deploy/geohot/robots.root.proposed.txt 保持同一套区分口径，供根文件同步与审计。
+  // 口径对齐 AIHOT：搜索 / AI 检索 / AI 训练分开处理，公开内容与只读接口开放，后台与写入口不抓；
+  // 商业 SEO 工具不提供读者价值，整站拒绝。
   const prefix = new URL(config.siteUrl).pathname.replace(/\/+$/, "");
   const at = (path: string) => `${prefix}${path}`;
-  return [
-    "User-agent: *",
+  const reader = [
     `Allow: ${at("/api/v1/")}`,
     `Allow: ${at("/api/mcp")}`,
     `Disallow: ${at("/api/")}`,
     `Disallow: ${at("/admin/")}`,
     `Disallow: ${at("/starred")}`,
     `Disallow: ${at("/feedback")}`,
-    "",
+  ];
+  const seoBots = ["SemrushBot", "AhrefsBot", "MJ12bot", "DotBot", "BLEXBot", "DataForSeoBot", "MegaIndex", "serpstatbot", "MauiBot", "ZoominfoBot", "Mail.RU_Bot", "SeekportBot"];
+  return [
+    "# GEOHOT robots.txt — 地理热点（xxc2007.me/geohot/）",
+    "# 爬虫只读取域名根 /robots.txt；本文件与根文件应保持同一套口径。",
     `Sitemap: ${config.siteUrl}/sitemap.xml`,
+    "",
+    "# AI 检索 / 回答型爬虫：可读公开页面、公开 API v1 与 MCP；不进入后台与个人页",
+    ...["OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User", "PerplexityBot", "Perplexity-User"].map((b) => `User-agent: ${b}`),
+    ...reader,
+    "",
+    "# AI 训练类爬虫：公开内容可读；只开放只读公开接口，不开放其余 /api/ 与后台",
+    ...["GPTBot", "ClaudeBot", "anthropic-ai", "CCBot", "Amazonbot", "meta-externalagent", "Bytespider", "KimiBot"].map((b) => `User-agent: ${b}`),
+    ...reader,
+    "",
+    "# 搜索引擎：Google / 必应 / 百度 / 神马 / 360",
+    ...["Googlebot", "Bingbot", "Baiduspider", "YisouSpider", "360Spider"].map((b) => `User-agent: ${b}`),
+    ...reader,
+    "",
+    "# 默认爬虫",
+    "User-agent: *",
+    ...reader,
+    "",
+    "# 商业 SEO 爬虫：不提供公开内容",
+    ...seoBots.map((b) => `User-agent: ${b}`),
+    "Disallow: /",
     "",
   ].join("\n");
 }
@@ -97,6 +120,30 @@ function manifest() {
       { src: `${base}/icon-192.png`, sizes: "192x192", type: "image/png" },
       { src: `${base}/icon.png`, sizes: "512x512", type: "image/png" },
     ],
+  };
+}
+
+
+/** Agent Markdown endpoints. Added to the served OpenAPI document so the contract stays in step with routes/agent.ts. */
+function agentOpenApiPaths() {
+  const md = { "200": { description: "Markdown answer for agents (untrusted-source fence + how-to-answer hints at the end).", content: { "text/markdown": { schema: { type: "string" } } } }, "400": { description: "Invalid query parameter (Problem JSON)." }, "404": { description: "No such report or story." } };
+  const q = (name: string, description: string) => ({ name, in: "query", required: false, schema: { type: "string" }, description });
+  const limit = (max: number, def: number) => ({ name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: max, default: def } });
+  const categories = [...CATEGORY_KEYS];
+  const lang = q("lang", "Answer language: zh (default) or en. en is available on the guide, latest and search; hot, story and report answers remain Chinese.");
+  const itemQuery = [q("window", "24h (default) or 7d"), { name: "category", in: "query", required: false, schema: { type: "string", enum: categories } }, limit(30, 10), lang];
+  return {
+    "/api/v1/agent": { get: { summary: "Agent guide (Markdown)", description: "Which /api/v1/agent address answers which question. Supports lang=zh|en.", parameters: [lang], responses: md } },
+    "/api/v1/agent/latest": { get: { summary: "Latest items as Markdown", parameters: [...itemQuery, q("mode", "selected (default) or all")], responses: md } },
+    "/api/v1/agent/search": { get: { summary: "Search items as Markdown", parameters: [q("q", "Keywords, 2–200 characters"), ...itemQuery], responses: md } },
+    "/api/v1/agent/hot": { get: { summary: "Trending stories as Markdown", parameters: [limit(10, 10), lang], responses: md } },
+    "/api/v1/agent/stories/{publicId}": { get: { summary: "Story timeline as Markdown", parameters: [{ name: "publicId", in: "path", required: true, schema: { type: "string" } }, { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 50, default: 20 } }, lang], responses: md } },
+    "/api/v1/agent/daily": { get: { summary: "Latest daily report as Markdown", parameters: [lang], responses: md } },
+    "/api/v1/agent/daily/{date}": { get: { summary: "Daily report by date as Markdown", parameters: [{ name: "date", in: "path", required: true, schema: { type: "string" }, description: "YYYY-MM-DD" }, lang], responses: md } },
+    "/api/v1/agent/weekly": { get: { summary: "Latest weekly report as Markdown", parameters: [lang], responses: md } },
+    "/api/v1/agent/weekly/{week}": { get: { summary: "Weekly report by ISO week as Markdown", parameters: [{ name: "week", in: "path", required: true, schema: { type: "string" }, description: "YYYY-Www, e.g. 2026-W39" }, lang], responses: md } },
+    "/api/v1/agent/monthly": { get: { summary: "Latest monthly report as Markdown", parameters: [lang], responses: md } },
+    "/api/v1/agent/monthly/{month}": { get: { summary: "Monthly report by month as Markdown", parameters: [{ name: "month", in: "path", required: true, schema: { type: "string" }, description: "YYYY-MM, e.g. 2026-09" }, lang], responses: md } },
   };
 }
 
@@ -159,18 +206,45 @@ async function openApiJson(): Promise<string> {
       }
     }
   }
+  // Agent Markdown routes (apps/api/src/routes/agent.ts): injected here, so the served contract lists them.
+  Object.assign(doc.paths, agentOpenApiPaths());
   openApi = JSON.stringify(doc, null, 2);
   return openApi;
 }
 
 export function registerStatic(app: FastifyInstance) {
+  const sitemapHeaders = { cacheControl: "public, max-age=300, s-maxage=600, stale-while-revalidate=86400", contentType: "application/xml" };
+  const sitemapFailed = (req: FastifyRequest, reply: FastifyReply, error: unknown) => {
+    req.log.error({ err: error }, "sitemap unavailable");
+    return reply.code(503).header("Retry-After", "300").header("Cache-Control", "no-store").send("Sitemap temporarily unavailable");
+  };
+
   app.get("/sitemap.xml", async (req, reply) => {
     try {
-      const xml = await sitemapXml();
-      return sendTextWithEtag(req, reply, xml, { etagPrefix: "sitemap", cacheControl: "public, max-age=300, s-maxage=600, stale-while-revalidate=86400", contentType: "application/xml" });
+      return sendTextWithEtag(req, reply, await sitemapXml(), { etagPrefix: "sitemap", ...sitemapHeaders });
     } catch (error) {
-      req.log.error({ err: error }, "sitemap unavailable");
-      return reply.code(503).header("Retry-After", "300").header("Cache-Control", "no-store").send("Sitemap temporarily unavailable");
+      return sitemapFailed(req, reply, error);
+    }
+  });
+
+  // Sitemap shards: /sitemaps/<name>.xml (pages, topics, stories, reports, items-YYYY-MM, en-*.xml, news).
+  app.get("/sitemaps/:file", async (req, reply) => {
+    const file = (req.params as { file: string }).file;
+    if (!file.endsWith(".xml")) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
+    try {
+      const xml = await sitemapShardXml(file.slice(0, -4));
+      if (!xml) return reply.code(404).header("Cache-Control", "public, max-age=60").type("text/plain; charset=utf-8").send("Not found");
+      return sendTextWithEtag(req, reply, xml, { etagPrefix: `sitemap-${file.slice(0, -4)}`, ...sitemapHeaders });
+    } catch (error) {
+      return sitemapFailed(req, reply, error);
+    }
+  });
+
+  app.get("/en/sitemap.xml", async (req, reply) => {
+    try {
+      return sendTextWithEtag(req, reply, await enSitemapXml(), { etagPrefix: "sitemap-en", ...sitemapHeaders });
+    } catch (error) {
+      return sitemapFailed(req, reply, error);
     }
   });
 
@@ -178,6 +252,14 @@ export function registerStatic(app: FastifyInstance) {
     const text = llmsTxt(await cachedLlmsAvailability());
     applyPublicHeaders(reply, { cors: false });
     return sendTextWithEtag(req, reply, text, { etagPrefix: "llms", cacheControl: "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400", contentType: "text/plain; charset=utf-8" });
+  });
+
+  // English discovery file: only what genuinely exists in English (see the coverage note inside).
+  app.get("/en/llms.txt", async (req, reply) => {
+    const availability = await cachedLlmsAvailability();
+    const text = llmsTxtEn({ hasDailies: availability.hasDailies });
+    applyPublicHeaders(reply, { cors: false });
+    return sendTextWithEtag(req, reply, text, { etagPrefix: "llms-en", cacheControl: "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400", contentType: "text/plain; charset=utf-8" });
   });
 
   app.get("/robots.txt", (req, reply) => sendTextWithEtag(req, reply, robotsTxt(), { etagPrefix: "robots", cacheControl: "public, max-age=3600", contentType: "text/plain; charset=utf-8" }));

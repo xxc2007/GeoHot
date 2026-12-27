@@ -19,7 +19,7 @@ import { loadItemDetail } from "@aihot/backend/publication/detail";
 import { itemFeed } from "@aihot/backend/publication/feeds";
 import { loadItemShare } from "@aihot/backend/publication/og";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
-import { sitemapXml } from "@aihot/backend/publication/sitemap";
+import { sitemapShardXml, sitemapXml } from "@aihot/backend/publication/sitemap";
 import { loadStoryDetail } from "@aihot/backend/publication/stories";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadTopicPage, topicPageCounts } from "@aihot/backend/publication/topics";
@@ -172,7 +172,10 @@ test("an item behind the release gate has no page, no share card and no sitemap 
   // advertise a URL that answers 404 for its first minutes. Asserted as an invariant over every item loc
   // rather than over one fixture, because whether a test item earns `indexable` depends on its source's
   // full-text permission — and a control that silently never qualifies would prove nothing either way.
-  const xml = await sitemapXml();
+  // /sitemap.xml is now an index: read the item shards it points at (items-YYYY-MM.xml).
+  const index = await sitemapXml();
+  const itemShards = [...index.matchAll(/<loc>[^<]*\/sitemaps\/(items-[a-z0-9-]+)\.xml<\/loc>/g)].map((m) => m[1]!);
+  const xml = (await Promise.all(itemShards.map((name) => sitemapShardXml(name)))).filter(Boolean).join("\n");
   const locs = [...xml.matchAll(/<loc>[^<]*\/items\/([A-Za-z0-9]+)<\/loc>/g)].map((m) => m[1]!);
   assert.ok(locs.length > 0, "the build advertised item pages at all");
   const bad = await sql<{ id: string }[]>`

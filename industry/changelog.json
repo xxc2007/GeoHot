@@ -1,6 +1,154 @@
 {
-  "latestVersion": "2026-11-24T04:00",
+  "latestVersion": "2026-12-27T13:40",
   "releases": [
+    {
+      "date": "2026-12-27",
+      "time": "13:40",
+      "major": false,
+      "kind": "新增",
+      "title": "Agent 能直接读 Markdown 了",
+      "body": [
+        "新增 11 个 /api/v1/agent 端点：最新精选、搜索、热点、事件、日报、周报与月报。",
+        "每条回答末尾附「回答提示」，外部标题和摘要放在不可信资料边界内；llms.txt 与 OpenAPI 同步列出。",
+        "guide、latest、search 支持 lang=en；热点、事件与报刊暂以中文回答。"
+      ],
+      "en": {
+        "title": "Agents can read Markdown directly",
+        "body": [
+          "Eleven /api/v1/agent endpoints: latest picks, search, trending, stories, daily, weekly and monthly briefs.",
+          "Every answer ends with “How to answer” and fences external titles/summaries as untrusted material; llms.txt and OpenAPI list them.",
+          "guide, latest and search accept lang=en; trending, story and report answers remain Chinese for now."
+        ]
+      },
+      "tags": [
+        "agent",
+        "api",
+        "aeo"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "time": "13:38",
+      "major": false,
+      "kind": "新增",
+      "title": "地理事件档案页上线",
+      "body": [
+        "/stories（英文 /en/stories）按最新进展倒序归档多信源事件，每页 30 条。",
+        "每张卡片给出报道数、信源数与状态；热点榜页头加了「浏览事件档案」入口。",
+        "中文档案只列中文事件名，英文档案只列有英文事件名与英文报道的事件。"
+      ],
+      "en": {
+        "title": "The story archive is live",
+        "body": [
+          "/stories (English: /en/stories) lists multi-source stories newest first, 30 per page.",
+          "Each card shows report count, source count and status; the trending page links to the archive.",
+          "The Chinese archive lists Chinese-titled stories; the English archive only lists English-ready ones."
+        ]
+      },
+      "tags": [
+        "web",
+        "stories",
+        "seo"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "time": "13:36",
+      "major": false,
+      "kind": "更新",
+      "title": "站点地图拆成分片与新闻源",
+      "body": [
+        "/sitemap.xml 改为索引：页面、主题、事件、报刊、按月条目分片与 news.xml 各自独立。",
+        "新增 /en/sitemap.xml；主题分页不再占 sitemap 名额，抓取预算留给主题首页与条目。",
+        "news.xml 只收录 48 小时内发布、可索引的地理条目。"
+      ],
+      "en": {
+        "title": "Sitemaps split into shards and a news feed",
+        "body": [
+          "/sitemap.xml is now an index: pages, topics, stories, reports, monthly item shards and news.xml.",
+          "Added /en/sitemap.xml; topic pagination pages are no longer listed, keeping crawl budget on hubs and items.",
+          "news.xml lists only indexable geography items published in the last 48 hours."
+        ]
+      },
+      "tags": [
+        "seo",
+        "sitemap"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "time": "13:34",
+      "major": false,
+      "kind": "新增",
+      "title": "英文订阅与英文接口入口",
+      "body": [
+        "新增 /en/feed.xml、/en/feed/full.xml、/en/feed/all.xml 与分类英文 RSS，只收英文稿就绪的条目。",
+        "新增 /en/llms.txt；/api/v1/items 支持 lang=en，按英文名单门返回英文标题与摘要。",
+        "英文稿目前只覆盖约 3.5% 的公开条目，日报/周报/月报的英文版仍很少，暂不提供英文订阅。"
+      ],
+      "en": {
+        "title": "English feeds and English API entry points",
+        "body": [
+          "Added /en/feed.xml, /en/feed/full.xml, /en/feed/all.xml and English category feeds, English-ready items only.",
+          "Added /en/llms.txt; /api/v1/items accepts lang=en and returns English titles and summaries via the English gate.",
+          "English copy covers only ~3.5% of public items and very few reports, so no English report feeds yet."
+        ]
+      },
+      "tags": [
+        "i18n",
+        "rss",
+        "api"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "time": "13:32",
+      "major": false,
+      "kind": "更新",
+      "title": "结构化数据补齐到首页与条目",
+      "body": [
+        "首页新增 WebSite、Dataset 与首屏 ItemList；条目页新增 NewsArticle（isBasedOn 指向原文）。",
+        "事件、热点、全部、主题与事件档案页补上 CollectionPage / ItemList，便于搜索与 AI 理解页面结构。",
+        "页面可见内容、canonical 与 hreflang 口径不变。"
+      ],
+      "en": {
+        "title": "Structured data for home, items and archives",
+        "body": [
+          "Home now emits WebSite, Dataset and a first-screen ItemList; item pages emit NewsArticle with isBasedOn pointing at the original.",
+          "Story, trending, all, topic and archive pages now carry CollectionPage / ItemList.",
+          "Visible content, canonical and hreflang rules are unchanged."
+        ]
+      },
+      "tags": [
+        "seo",
+        "jsonld"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "time": "13:30",
+      "major": false,
+      "kind": "修复",
+      "title": "复制摘要、预加载去重与基础升级",
+      "body": [
+        "条目页更多菜单新增「复制摘要」；Markdown 导出仍只在有完整正文时出现。",
+        "升级 React Router 8.5.3 并去掉重复的模块预加载，首页不再重复声明同一个入口脚本。",
+        "升级 sanitize-html 2.19.0，中文正文判定对齐上游：长英文正文里的零星汉字不再被当成中文稿。"
+      ],
+      "en": {
+        "title": "Copy summary, deduplicated preloads and dependency updates",
+        "body": [
+          "The item menu now has “Copy summary”; Markdown export still appears only when a full body is available.",
+          "Upgraded React Router to 8.5.3 and removed duplicate module preloads on the home page.",
+          "Upgraded sanitize-html to 2.19.0; the long-text Chinese rule now ignores stray Han characters in English bodies."
+        ]
+      },
+      "tags": [
+        "web",
+        "deps",
+        "fix"
+      ]
+    },
     {
       "date": "2026-11-24",
       "time": "04:00",
