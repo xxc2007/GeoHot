@@ -1,5 +1,8 @@
 // Share posters (1080×1440 PNG) for articles, made for phones: saved from the page or long-pressed in
-// chat apps. Same font pipeline as the share cards; the QR code opens the article on the site.
+// chat apps. Same editorial paper/ink/teal system as the 1200×630 OG cards and the full-article long
+// poster (see render.ts): flat paper, one teal accent, the dot wordmark, a ring marker and one QR card.
+// The full-article long poster (/og/long-posters/:id.png) is the poster the site now opens; this fixed
+// card stays at /og/posters/:id.png for older shared links.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -9,11 +12,29 @@ import { renderSVG } from "uqr";
 import { SITE } from "@aihot/industry/site";
 import { ogRenderCapacity } from "./capacity.ts";
 import { config } from "@aihot/backend/config";
-import { fonts, h, nameMark, OG_PNG, SITE_HOST, type Node } from "./render.ts";
+import {
+  clampToBox,
+  fonts,
+  geoMarker,
+  h,
+  INK,
+  INK_SOFT,
+  LINE,
+  MUTED,
+  OG_PNG,
+  PAPER,
+  SITE_HOST,
+  ACCENT,
+  ACCENT_SOFT,
+  wordmark,
+  type Node,
+} from "./render.ts";
 
-export const POSTER_TEMPLATE_VERSION = "poster-2026-09-30.1";
+export const POSTER_TEMPLATE_VERSION = "poster-2026-12-27.2";
 const WIDTH = 1080;
 const HEIGHT = 1440;
+const PAD_X = 84;
+const CONTENT_W = WIDTH - PAD_X * 2; // 912
 const CACHE_DIR = path.join(config.dataDir, "ogcache");
 
 export interface Poster {
@@ -26,23 +47,14 @@ export interface Poster {
   score: number | null;
 }
 
-
-function clamp(text: string, max: number) {
-  const chars = [...text.replace(/\s+/g, " ").trim()];
-  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
-}
-
-// Two dark grounds, one role each: #13191c is the page/background (app.css --bg, the OG card canvas),
-// #202a30 is the ink/tile/panel tone (app.css --ink, the PWA tile). A paper poster paints ink, not ground.
-const INK = "#202a30";
-const ACCENT = "#176b75";
-
-async function tree(p: Poster): Promise<Node> {
-  const title = clamp(p.title, 72);
-  const len = [...title].length;
-  const titleSize = len > 48 ? 58 : len > 30 ? 66 : 76;
-  // The summary takes the room the title leaves.
-  const summary = p.summary ? clamp(p.summary, len > 48 ? 120 : len > 30 ? 150 : 180) : null;
+function tree(p: Poster): Node {
+  const rawTitle = p.title.replace(/\s+/g, " ").trim();
+  const titleLen = [...rawTitle].length;
+  const titleSize = titleLen <= 18 ? 86 : titleLen <= 34 ? 72 : titleLen <= 50 ? 60 : 52;
+  const title = clampToBox(rawTitle, titleSize, CONTENT_W, 3);
+  const summary = p.summary ? clampToBox(p.summary, 32, CONTENT_W, 5) : null;
+  const sourceLine = clampToBox(`来源：${p.source.replace(/（[^）]*）\s*$/, "")}`, 26, CONTENT_W, 1);
+  const kicker = clampToBox(p.kicker, 30, CONTENT_W - 260, 1);
   const qr = `data:image/svg+xml;base64,${Buffer.from(renderSVG(p.url, { border: 0, ecc: "M", blackColor: INK, whiteColor: "#ffffff" })).toString("base64")}`;
   return h(
     "div",
@@ -51,41 +63,45 @@ async function tree(p: Poster): Promise<Node> {
       height: HEIGHT,
       display: "flex",
       flexDirection: "column",
-      padding: "84px 88px 72px",
+      padding: `76px ${PAD_X}px 60px`,
       fontFamily: "Noto Sans SC",
       color: INK,
-      backgroundColor: "#f5f6f5",
-      backgroundImage: "radial-gradient(circle at 100% 0%, rgba(23,107,117,0.16), rgba(245,246,245,0) 52%), radial-gradient(circle at 0% 100%, rgba(44,226,232,0.10), rgba(245,246,245,0) 45%)",
+      backgroundColor: PAPER,
     },
     [
       h("div", { display: "flex", alignItems: "center", justifyContent: "space-between" }, [
-        nameMark(44, INK, ACCENT),
-        h("div", { display: "flex", fontSize: 26, color: "#66757a" }, p.date),
+        wordmark(42, INK, ACCENT),
+        h("div", { display: "flex", fontSize: 26, color: MUTED }, p.date),
       ]),
-      h("div", { display: "flex", alignItems: "center", marginTop: 96 }, [
+      h("div", { display: "flex", alignItems: "center", marginTop: 72 }, [
         h("div", { width: 12, height: 12, borderRadius: 999, backgroundColor: ACCENT, marginRight: 16 }),
-        h("div", { display: "flex", fontSize: 30, fontWeight: 700, color: ACCENT, letterSpacing: 1 }, clamp(p.kicker, 20)),
+        h("div", { display: "flex", fontSize: 30, fontWeight: 700, color: ACCENT, letterSpacing: 1, marginRight: 20 }, kicker),
         p.score !== null
-          ? h("div", { display: "flex", marginLeft: 20, padding: "4px 16px", borderRadius: 999, backgroundColor: "rgba(23,107,117,0.09)", fontSize: 26, color: "#0f5a63" }, `精选 · ${Math.round(p.score)} 分`)
+          ? h("div", { display: "flex", padding: "6px 18px", borderRadius: 999, backgroundColor: ACCENT_SOFT, fontSize: 26, fontWeight: 700, color: "#0f5a63" }, `精选 · ${Math.round(p.score)} 分`)
           : null,
       ].filter(Boolean)),
-      h("div", { display: "flex", marginTop: 30, fontSize: titleSize, fontWeight: 700, lineHeight: 1.3, color: INK }, title),
-      summary ? h("div", { display: "flex", marginTop: 36, fontSize: 34, lineHeight: 1.7, color: "#3a484c" }, summary) : null,
-      h("div", { display: "flex", marginTop: 36, fontSize: 28, color: "#66757a" }, clamp(`来源：${p.source}`, 34)),
+      h("div", { display: "flex", marginTop: 28, fontSize: titleSize, fontWeight: 700, lineHeight: 1.24, letterSpacing: titleSize >= 70 ? -1 : -0.4, color: INK, whiteSpace: "pre-wrap" }, title),
+      summary
+        ? h("div", { display: "flex", marginTop: 34, fontSize: 32, lineHeight: 1.75, color: INK_SOFT, whiteSpace: "pre-wrap" }, summary)
+        : null,
+      h("div", { display: "flex", marginTop: 30, fontSize: 26, color: MUTED }, sourceLine),
       h("div", { display: "flex", flex: 1 }),
       h(
         "div",
-        { display: "flex", alignItems: "center", padding: "36px 40px", borderRadius: 32, backgroundColor: "#ffffff", boxShadow: "0 1px 2px rgba(32,42,48,0.06), 0 12px 32px rgba(32,42,48,0.07)" },
+        { display: "flex", alignItems: "center", padding: "38px 42px", borderRadius: 30, backgroundColor: "#ffffff", border: `1px solid ${LINE}`, boxShadow: "0 1px 2px rgba(21,34,36,0.05), 0 12px 32px rgba(21,34,36,0.06)" },
         [
-          h("img", { width: 200, height: 200 }, undefined, { src: qr, width: 200, height: 200 }),
+          h("img", { width: 204, height: 204, borderRadius: 12 }, undefined, { src: qr, width: 204, height: 204 }),
           h("div", { display: "flex", flexDirection: "column", marginLeft: 44, flex: 1 }, [
-            h("div", { display: "flex", fontSize: 36, fontWeight: 700, color: INK }, "长按识别二维码"),
-            h("div", { display: "flex", marginTop: 14, fontSize: 28, lineHeight: 1.5, color: "#66757a" }, "阅读全文、中文译文与原文链接"),
-            h("div", { display: "flex", marginTop: 22, fontSize: 26, color: ACCENT }, SITE_HOST),
+            h("div", { display: "flex", alignItems: "center" }, [
+              geoMarker(30, ACCENT),
+              h("div", { display: "flex", marginLeft: 14, fontSize: 36, fontWeight: 700, color: INK, lineHeight: 1.3 }, "长按识别二维码"),
+            ]),
+            h("div", { display: "flex", marginTop: 16, fontSize: 27, lineHeight: 1.5, color: MUTED }, "阅读全文、中文译文与原文链接"),
+            h("div", { display: "flex", marginTop: 24, fontSize: 27, fontWeight: 700, color: ACCENT }, SITE_HOST),
           ]),
         ],
       ),
-      h("div", { display: "flex", justifyContent: "center", marginTop: 40, fontSize: 24, color: "#98a4a7" }, `${SITE.name} · ${SITE.tagline}`),
+      h("div", { display: "flex", justifyContent: "center", marginTop: 38, fontSize: 24, color: "#8b999c" }, `${SITE.name} · ${SITE.tagline}`),
     ].filter(Boolean),
   );
 }
@@ -115,12 +131,12 @@ async function render(p: Poster, etag: string): Promise<{ png: Buffer; etag: str
     // not cached yet
   }
   return ogRenderCapacity.run(async () => {
-  const svg = await satori((await tree(p)) as never, { width: WIDTH, height: HEIGHT, fonts: await fonts() });
-  const png = await sharp(Buffer.from(svg)).png(OG_PNG).toBuffer();
-  await mkdir(CACHE_DIR, { recursive: true });
-  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, png);
-  await rename(tmp, file);
-  return { png, etag };
+    const svg = await satori(tree(p) as never, { width: WIDTH, height: HEIGHT, fonts: await fonts() });
+    const png = await sharp(Buffer.from(svg)).png(OG_PNG).toBuffer();
+    await mkdir(CACHE_DIR, { recursive: true });
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    await writeFile(tmp, png);
+    await rename(tmp, file);
+    return { png, etag };
   });
 }

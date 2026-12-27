@@ -1,6 +1,30 @@
 {
-  "latestVersion": "2026-12-27T22:45",
+  "latestVersion": "2026-12-27T23:50",
   "releases": [
+    {
+      "date": "2026-12-27",
+      "time": "23:50",
+      "major": false,
+      "kind": "优化",
+      "title": "分享卡片改版：纸面编辑风与品牌色带",
+      "body": [
+        "链接预览卡、1080×1440 海报与全文长图头部统一为纸面底、墨色大字与右侧品牌色带，去掉深色霓虹渐变。",
+        "标题按长度分档放大、按视觉宽度截断，超长英文按词换行；评分与分类在色带或标题上方只出现一次。",
+        "三处共用点字标 GEOHOT、圆环标记与细分隔线；旧海报接口保留，模板版本升级使缓存更新。"
+      ],
+      "en": {
+        "title": "Share cards redesigned: paper-and-ink editorial system",
+        "body": [
+          "Link preview cards, the 1080×1440 poster and the long-poster cover now share a paper background, ink headline type and a right-hand brand band; the dark neon gradient is gone.",
+          "Headlines scale down in tiers and clamp by visual width instead of character count; long English titles wrap at word boundaries, and the score or section appears once.",
+          "All three surfaces share the dot wordmark, ring marker and hairline rules; the legacy poster endpoint stays, and template versions were bumped to refresh caches."
+        ]
+      },
+      "tags": [
+        "poster",
+        "web"
+      ]
+    },
     {
       "date": "2026-12-27",
       "time": "22:45",

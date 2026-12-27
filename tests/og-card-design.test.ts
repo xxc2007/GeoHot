@@ -1,0 +1,76 @@
+// Share-card design system: visual-width clamping, headline sizing and band colour mapping, plus a real
+// render of the editorial 1200×630 cards (no database, no network).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import sharp from "sharp";
+import {
+  bandColorFor,
+  clampToBox,
+  hasCjk,
+  headlinePlan,
+  ogEtag,
+  renderOg,
+  textWidthPx,
+  ACCENT,
+  OG_TEMPLATE_VERSION,
+} from "../apps/api/src/og/render.ts";
+
+test("clampToBox budgets visual width (not raw characters), ends with one ellipsis and never splits an English word", () => {
+  const zh = "日本、韩国和欧盟对美国通过的《出口管制现代化法》（Export Controls Modernization Act of 2026）表达关切，认为该法案可能削弱各自政策自主权、扰乱全球半导体供应链并冲击本国芯片产业。";
+  const short = clampToBox(zh, 27, 896, 2);
+  assert.ok(short.endsWith("…"));
+  assert.equal(short.slice(0, -1).includes("…"), false, "exactly one ellipsis");
+  // The clamped text plus its ellipsis fits the two-line visual budget.
+  assert.ok(textWidthPx(short, 27) <= 896 * 2, `clamped width ${textWidthPx(short, 27)} exceeds budget`);
+  const en = "Ellemieke Van Kints, NASA Ames Computer Vision Researcher Behind LUMEN and CORNN Terrain-Mapping Projects";
+  const cut = clampToBox(en, 50, 896, 2);
+  // No half-word at the cut: the last word before the ellipsis is whole.
+  const before = cut.slice(0, -1).trimEnd();
+  const lastWord = before.split(/\s+/).pop()!;
+  assert.ok(en.includes(lastWord), `cut left a partial word: ${lastWord}`);
+  assert.equal(clampToBox("短标题", 88, 896, 2), "短标题");
+});
+
+test("headlinePlan scales the display type down with length and clamps to its line budget", () => {
+  const short = headlinePlan("值得关注的地理动态");
+  assert.equal(short.size, 88);
+  const mid = headlinePlan("日韩与欧盟反对美国《出口管制现代化法》收紧对华芯片限制");
+  assert.equal(mid.size, 64);
+  const long = headlinePlan("Ellemieke Van Kints, NASA Ames Computer Vision Researcher Behind LUMEN and CORNN Terrain-Mapping Projects");
+  assert.equal(long.size, 50);
+  // The 103-character English headline fits the four-line visual budget without truncation; if it were
+  // longer it would be cut with a single ellipsis. Either way the block stays inside its budget.
+  assert.ok(long.title.endsWith("…") || textWidthPx(long.title, long.size) <= 896 * long.maxLines);
+  assert.ok(long.title.length > 12);
+  assert.ok(short.title.length > 0 && mid.title.length > 0);
+});
+
+test("band colours stay in the editorial palette and CJK detection is reliable", () => {
+  assert.equal(bandColorFor(undefined), ACCENT);
+  assert.equal(bandColorFor("teal"), "#176b75");
+  assert.equal(bandColorFor("hot"), "#b4482f");
+  assert.equal(bandColorFor("amber"), "#8a6420");
+  assert.equal(hasCjk("热点第 3 · 事件"), true);
+  assert.equal(hasCjk("Geography news"), false);
+});
+
+test("editorial OG cards render 1200×630 PNGs; content changes bust the ETag", async () => {
+  assert.ok(OG_TEMPLATE_VERSION.startsWith("og-2026-12-27"));
+  const card = {
+    kicker: "自然地理",
+    title: "Ellemieke Van Kints, NASA Ames Computer Vision Researcher Behind LUMEN and CORNN Terrain-Mapping Projects",
+    subtitle: "A mapping researcher turns stereo imagery into terrain models for planetary science and Earth observation.",
+    meta: "NASA Ames · 2026-12-27",
+    badge: { value: "78", label: "Selected" },
+  };
+  const a = await renderOg(card);
+  const meta = await sharp(a.png).metadata();
+  assert.equal(meta.width, 1200);
+  assert.equal(meta.height, 630);
+  assert.equal(a.png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.equal(a.etag, ogEtag(card));
+  const b = await renderOg({ ...card, title: `${card.title} (updated)` });
+  assert.notEqual(a.etag, b.etag);
+  const plain = await renderOg({ kicker: "地理热点", title: "值得关注的地理动态", subtitle: "盯住台站、卫星机构与期刊的信源，先预筛再按空间显著性打两次分。" });
+  assert.equal((await sharp(plain.png).metadata()).width, 1200);
+});

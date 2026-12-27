@@ -36,11 +36,11 @@ import {
   type PosterBlock,
   type PosterTypography,
 } from "@aihot/backend/publication/poster-content";
-import { fonts, h, nameMark, SITE_HOST, type Node } from "./render.ts";
+import { fonts, geoBand, geoMarker, h, wordmark, SITE_HOST, type Node } from "./render.ts";
 import { ogRenderCapacity } from "./capacity.ts";
 import { encodePngFromRgb } from "./png.ts";
 
-export const LONG_POSTER_TEMPLATE_VERSION = "long-poster-2026-12-27.1";
+export const LONG_POSTER_TEMPLATE_VERSION = "long-poster-2026-12-27.3";
 export const LONG_POSTER_WIDTH = 1080;
 /** Height cap for one PNG. Keeps every phone browser able to decode the saved image; above this the poster
  *  stops at an item boundary and states how much was shown + how to read the rest. */
@@ -52,15 +52,16 @@ const FOOTER_ESTIMATE = 470;
 const HEIGHT_SAFETY = 260;
 const MAX_IMAGES = 12;
 const IMAGE_TIMEOUT_MS = 10000;
-const BODY_INK = "#2c383c";
+const BODY_INK = "#2c3a3d";
 
-const BG = "#f5f6f5";
-const INK = "#202a30";
-const MUTED = "#66757a";
+// Same editorial tokens as the 1200×630 OG cards (apps/api/src/og/render.ts).
+const BG = "#f4f5f2";
+const INK = "#152224";
+const MUTED = "#667679";
 const FAINT = "#8b999c";
 const ACCENT = "#176b75";
-const ACCENT_SOFT = "#eef4f3";
-const LINE = "#dde3e2";
+const ACCENT_SOFT = "#e6efee";
+const LINE = "#d5dcd9";
 const CARD = "#ffffff";
 const WARN_BG = "#fbf4e6";
 const WARN_BORDER = "#ead8b4";
@@ -405,34 +406,44 @@ function noticeHeight(text: string, gap: number): number {
 
 function headerNode(data: LongPosterData, L: PosterLabels): Node {
   const titleLen = [...data.title].length;
-  const titleSize = titleLen > 84 ? 48 : titleLen > 48 ? 58 : titleLen > 26 ? 66 : 74;
+  const titleSize = titleLen > 84 ? 44 : titleLen > 48 ? 52 : titleLen > 26 ? 60 : 70;
   const metaParts = [`${L.source}：${data.source}`];
-  if (data.author) metaParts.push(data.author);
+  // Do not repeat an author/outlet that the source label already names (e.g. source "CGTN · 世界" + author "CGTN").
+  const author = data.author?.trim();
+  if (author && !data.source.includes(author)) metaParts.push(author);
   metaParts.push(`${L.published} ${data.published}`);
-  const scoreText = data.selected
-    ? (data.score !== null ? `${L.selected} · ${data.score}${data.lang === "en" ? "" : " 分"}` : L.selected)
-    : (data.score !== null ? `${L.scoreLabel} ${data.score}` : null);
+  // Same rule as the OG cards: a score lives in the right-hand brand band and the section label sits
+  // above the headline; without a score the band carries the section label itself.
+  const bandBadge = data.score !== null
+    ? {
+        value: String(data.score),
+        label: data.selected ? (data.lang === "en" ? "Selected" : "精选评分") : (data.lang === "en" ? "AI score" : "AI 评分"),
+      }
+    : null;
+  const metaLine = metaParts.join(" · ");
   return h(
     "div",
-    { width: LONG_POSTER_WIDTH, display: "flex", flexDirection: "column", padding: `72px ${PAD_X}px 30px`, backgroundColor: BG, fontFamily: "Noto Sans SC", color: INK },
+    { width: LONG_POSTER_WIDTH, display: "flex", flexDirection: "row", alignItems: "stretch", backgroundColor: BG, fontFamily: "Noto Sans SC", color: INK },
     [
-      h("div", { display: "flex", alignItems: "center", justifyContent: "space-between" }, [
-        nameMark(44, INK, ACCENT),
-        h("div", { display: "flex", fontSize: 26, color: MUTED }, data.date),
-      ]),
-      h("div", { display: "flex", alignItems: "center", flexWrap: "wrap", marginTop: 54 }, [
-        h("div", { width: 12, height: 12, borderRadius: 999, backgroundColor: ACCENT, marginRight: 16 }),
-        h("div", { display: "flex", fontSize: 30, fontWeight: 700, color: ACCENT, letterSpacing: 1, marginRight: 20 }, data.kicker),
-        scoreText
-          ? h("div", { display: "flex", padding: "6px 18px", borderRadius: 999, backgroundColor: "rgba(23,107,117,0.10)", fontSize: 26, fontWeight: 700, color: "#0f5a63" }, scoreText)
+      h("div", { display: "flex", flexDirection: "column", flex: 1, padding: `68px 50px 34px ${PAD_X}px` }, [
+        h("div", { display: "flex", alignItems: "center", justifyContent: "space-between" }, [
+          wordmark(44, INK, ACCENT),
+          h("div", { display: "flex", fontSize: 26, color: MUTED }, data.date),
+        ]),
+        bandBadge
+          ? h("div", { display: "flex", alignItems: "center", marginTop: 50 }, [
+              h("div", { width: 12, height: 12, borderRadius: 999, backgroundColor: ACCENT, marginRight: 16 }),
+              h("div", { display: "flex", fontSize: 30, fontWeight: 700, color: ACCENT, letterSpacing: 1 }, data.kicker),
+            ])
           : null,
+        h("div", { display: "flex", marginTop: bandBadge ? 26 : 56, fontSize: titleSize, fontWeight: 700, lineHeight: 1.28, color: INK, letterSpacing: titleSize >= 60 ? -0.6 : -0.3, whiteSpace: "pre-wrap" }, data.title),
+        data.originalTitle
+          ? h("div", { display: "flex", marginTop: 22, fontSize: 28, lineHeight: 1.5, color: "#778588", whiteSpace: "pre-wrap" }, data.originalTitle)
+          : null,
+        h("div", { display: "flex", marginTop: 30, fontSize: 26, lineHeight: 1.6, color: MUTED, whiteSpace: "pre-wrap" }, metaLine),
       ].filter(Boolean)),
-      h("div", { display: "flex", marginTop: 28, fontSize: titleSize, fontWeight: 700, lineHeight: 1.3, color: INK, whiteSpace: "pre-wrap", wordBreak: "break-all" }, data.title),
-      data.originalTitle
-        ? h("div", { display: "flex", marginTop: 22, fontSize: 28, lineHeight: 1.5, color: "#7c8a8e", whiteSpace: "pre-wrap", wordBreak: "break-all" }, data.originalTitle)
-        : null,
-      h("div", { display: "flex", marginTop: 30, fontSize: 26, lineHeight: 1.6, color: MUTED, whiteSpace: "pre-wrap", wordBreak: "break-all" }, metaParts.join(" · ")),
-    ].filter(Boolean),
+      geoBand({ width: 156, color: ACCENT, kicker: data.kicker, badge: bandBadge, padding: "64px 0 46px" }),
+    ],
   );
 }
 
@@ -503,7 +514,10 @@ function footerTile(data: LongPosterData, L: PosterLabels): Node {
       h("div", { display: "flex", alignItems: "center", padding: "36px 40px", borderRadius: 32, backgroundColor: CARD, border: `1px solid ${LINE}` }, [
         h("img", { width: 220, height: 220 }, undefined, { src: qr, width: 220, height: 220 }),
         h("div", { display: "flex", flexDirection: "column", marginLeft: 44, flex: 1 }, [
-          h("div", { display: "flex", fontSize: 38, fontWeight: 700, color: INK, lineHeight: 1.3 }, L.scanTitle),
+          h("div", { display: "flex", alignItems: "center" }, [
+            geoMarker(28, ACCENT),
+            h("div", { display: "flex", marginLeft: 14, fontSize: 38, fontWeight: 700, color: INK, lineHeight: 1.3 }, L.scanTitle),
+          ]),
           h("div", { display: "flex", marginTop: 14, fontSize: 28, lineHeight: 1.5, color: MUTED, whiteSpace: "pre-wrap", wordBreak: "break-all" }, L.scanSub),
           h("div", { display: "flex", marginTop: 22, fontSize: 28, fontWeight: 700, color: ACCENT }, SITE_HOST),
         ]),
