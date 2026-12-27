@@ -1,0 +1,15 @@
+# Allow only runtime files for Cloud Run deployment.
+*
+!package.json
+!server.mjs
+!public/
+!public/**
+
+# Defense-in-depth exclusions
+prepare.mjs
+.git/
+.gitignore
+.gcloudignore
+.env*
+node_modules/
+*.map
