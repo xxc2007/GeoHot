@@ -3,7 +3,7 @@ import type { Route } from "./+types/home";
 import type { PoolResponse, TimelineResponse } from "@aihot/contracts/site";
 import { isCategoryKey, isChannelKey } from "@aihot/contracts/taxonomy";
 import { loadOr404, queryString, releaseBoundCache, withLang } from "../lib/api.server";
-import { listPath, organizationLd, pageMeta, strictEnglish } from "../lib/seo";
+import { datasetLd, itemListLd, listPath, organizationLd, pageMeta, strictEnglish, websiteLd } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale, type Locale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/home";
 import { copy as feedCopy } from "../lib/i18n/feed";
@@ -100,11 +100,22 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
   const f = loaderData?.filters;
   const path = listPath("/", { channel: f && f.channel !== "all" ? f.channel : null, category: f?.category, tag: f?.tag });
   const label = filterLabel(f, locale);
+  // 首页的机器可读身份：站点实体 + 数据集 + 首屏时间线；带筛选参数的页面只保留站点实体，避免把筛选结果当整站清单。
+  const cards = loaderData?.data.cards ?? [];
+  const listItems = cards.slice(0, 20).map((card) => ({ name: card.item.title, path: localeAppPath(`/items/${card.item.id}`, locale) }));
+  const jsonLd = label
+    ? [organizationLd(locale)]
+    : [
+        organizationLd(locale),
+        websiteLd(locale),
+        datasetLd(locale),
+        itemListLd({ name: c.title, path: "/", locale, items: listItems }),
+      ];
   return pageMeta({
     title: label,
     description: label ? c.metaDescription(label) : undefined,
     path,
-    jsonLd: path === "/" ? organizationLd(locale) : undefined,
+    jsonLd,
     locale,
   });
 }

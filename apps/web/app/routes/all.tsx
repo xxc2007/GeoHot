@@ -5,7 +5,7 @@ import type { PoolResponse } from "@aihot/contracts/site";
 import { isCategoryKey, isChannelKey } from "@aihot/contracts/taxonomy";
 import { beijingDate, isDay, isMonth } from "@aihot/contracts/time";
 import { loadOr404, queryString, SSR_BUDGET_MS, withLang } from "../lib/api.server";
-import { listPath, pageMeta } from "../lib/seo";
+import { collectionPageLd, listPath, pageMeta } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/all";
 import { CategoryTabs, SearchField } from "../features/feed/Filters";
@@ -91,6 +91,15 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
     image: "/og/pages/all.png",
     noindex: !!q,
     locale,
+    jsonLd: page === 1 && loaderData
+      ? collectionPageLd({
+          name: q ? c.searchTitle(q) : c.title,
+          description: c.metaDescription,
+          path: listPath("/all", { channel: f && f.channel !== "all" ? f.channel : null, category: f?.category, tag: f?.tag }),
+          locale,
+          items: loaderData.data.items.slice(0, 20).map((it) => ({ name: it.title, path: `/items/${it.id}` })),
+        })
+      : undefined,
   });
 }
 

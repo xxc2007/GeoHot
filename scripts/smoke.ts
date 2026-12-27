@@ -10,10 +10,14 @@ const at = process.argv.indexOf("--base");
 // URL below is built as `base + path` with `path` already starting at the root — keep one slash.
 const base = ((at > 0 ? process.argv[at + 1] : process.env.SITE_URL) ?? "http://localhost:3000").replace(/\/+$/, "");
 
-const PAGES = ["/", "/all", "/hot", "/daily", "/daily/archive", "/weekly", "/monthly", "/topics", "/starred", "/agent", "/about", "/changelog", "/feedback", "/terms", "/privacy", "/more", "/admin/login"];
+const PAGES = ["/", "/all", "/hot", "/stories", "/daily", "/daily/archive", "/weekly", "/monthly", "/topics", "/starred", "/agent", "/about", "/changelog", "/feedback", "/terms", "/privacy", "/more", "/admin/login"];
 const MACHINE: Array<[path: string, type: RegExp]> = [
   ["/api/health", /json/],
   ["/api/v1/items", /json/],
+  ["/api/v1/items?lang=en", /json/],
+  ["/api/v1/agent", /markdown/],
+  ["/api/v1/agent/latest", /markdown/],
+  ["/api/v1/agent/hot", /markdown/],
   ["/api/v1/hot-topics", /json/],
   ["/api/v1/selected/snapshot", /json/],
   ["/api/v1/weeklies", /json/],
@@ -23,8 +27,12 @@ const MACHINE: Array<[path: string, type: RegExp]> = [
   ["/feed/weekly.xml", /xml/],
   ["/feed/monthly.xml", /xml/],
   ["/llms.txt", /text\/plain/],
+  ["/en/llms.txt", /text\/plain/],
   ["/robots.txt", /text\/plain/],
   ["/sitemap.xml", /xml/],
+  ["/sitemaps/pages.xml", /xml/],
+  ["/en/sitemap.xml", /xml/],
+  ["/en/feed.xml", /xml/],
   ["/manifest.webmanifest", /manifest/],
   ["/openapi-v1.json", /json/],
   ["/og/site.png", /image\/png/],
@@ -133,6 +141,22 @@ if (prefix) {
  * A check that can only stay green while the site is shallow is not a check of the gate.
  */
 const getText = async (path: string) => (await fetch(base + path, { signal: AbortSignal.timeout(30_000) })).text();
+/** The sitemap may be an index (/sitemap.xml -> /sitemaps/*.xml): read the whole set, not only the index. */
+const getSitemapText = async () => {
+  const first = await getText("/sitemap.xml");
+  if (!/<sitemapindex/.test(first)) return first;
+  const locs = [...first.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
+  const basePath = new URL(base).pathname.replace(/\/+$/, "");
+  const shards = await Promise.all(locs.map(async (loc) => {
+    try {
+      const u = new URL(loc);
+      const path = basePath && u.pathname.startsWith(basePath) ? u.pathname.slice(basePath.length) : u.pathname;
+      const res = await fetch(base + path, { signal: AbortSignal.timeout(30_000) });
+      return res.ok ? await res.text() : "";
+    } catch { return ""; }
+  }));
+  return first + "\n" + shards.join("\n");
+};
 const jsonKeys = (body: string, field: "key" | "date" | "week" | "month") => {
   const parsed = JSON.parse(body) as { items?: Array<Record<string, unknown>> };
   return (parsed.items ?? []).map((i) => String(i[field] ?? i.key ?? "")).filter(Boolean);
@@ -142,7 +166,7 @@ const V1_PAGE = 180;    // the largest `limit` /api/v1/dailies accepts (apps/api
 const V1_PAGES = 3;     // V1_PAGE × V1_PAGES ≥ INDEX_CAP, so v1's window always covers the index's
 try {
   const [sitemap, dailyFeed, siteIndex] = await Promise.all([
-    getText("/sitemap.xml"),
+    getSitemapText(),
     getText("/feed/daily.xml"),
     getText("/api/site/reports/daily"),
   ]);

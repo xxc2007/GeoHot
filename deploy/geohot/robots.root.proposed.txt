@@ -1,0 +1,90 @@
+# robots.txt · xxc2007.me 域名根（建议版本，2026-12-27）
+# 本文件由个人介绍站拥有，管辖整个域名：根目录是个人介绍站，/nc15/ 是纪念册（全部可爬），
+# /geohot/ 是反代到本机 Node 服务的地理热点。
+# 爬虫只读域名根 /robots.txt：/geohot/robots.txt 只是站点级副本，对本域爬虫不作数。
+#
+# 注意：线上目前由 Cloudflare「Bot Preference Sync」（托管 robots）在文件前注入一段
+# 「# BEGIN Cloudflare Managed content」，把 Baiduspider、PetalBot、KimiBot、Bytespider、
+# GPTBot、ClaudeBot 等具名 UA 整段 Disallow。只改服务器上的这个文件不会解除那些屏蔽。
+# 正确操作（Cloudflare 控制台，需要 zone 管理权限）：
+#   1) Security → Settings → Bot traffic → AI Crawler and Agent access policies：
+#      Search = Allow，Agent = Allow，Training = Allow（或按站长意愿保留 Training = Disallow）；
+#   2) 关闭 Enable Bot Preference Sync（或把三项策略都设为不生成托管规则），保存；
+#   3) 把本文件内容放到服务器 /var/www/intro/robots.txt（backup 原文件），确认根 sitemap 行仍在；
+#   4) 抓取 https://xxc2007.me/robots.txt 复核已没有 "# BEGIN Cloudflare Managed content"，
+#      并以 Baiduspider / OAI-SearchBot / GPTBot 的 UA 验证。
+# 服务器上没有 Cloudflare 的 Zone Settings 凭据（/etc/letsencrypt/cloudflare.ini 只有 DNS:Edit），
+# 所以这一步需要站长在 Cloudflare 控制台操作或在安全位置补充授权令牌后执行。
+
+User-agent: *
+Allow: /
+Disallow: /geohot/admin
+Disallow: /geohot/starred
+Disallow: /geohot/feedback
+# /geohot/api/v1/ 与 /geohot/api/mcp 是公开只读接口与 MCP 入口，保持开放。
+
+# AI 检索 / 回答型爬虫：全文可读（含地理站公开页面），只避开后台与写入口
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+Allow: /
+Allow: /geohot/api/v1/
+Allow: /geohot/api/mcp
+Disallow: /geohot/admin
+Disallow: /geohot/starred
+Disallow: /geohot/feedback
+Disallow: /geohot/api/
+
+# AI 训练类爬虫：与检索爬虫同一口径（公开内容可读，只读 API 开放，后台不开放）。
+# 若站长希望保留「禁止训练、允许检索」，把下面这些 UA 改为 Disallow: / 即可，不影响检索类爬虫。
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: CCBot
+User-agent: Amazonbot
+User-agent: meta-externalagent
+User-agent: Bytespider
+User-agent: KimiBot
+Allow: /
+Allow: /geohot/api/v1/
+Allow: /geohot/api/mcp
+Disallow: /geohot/admin
+Disallow: /geohot/starred
+Disallow: /geohot/feedback
+Disallow: /geohot/api/
+
+# 搜索引擎：Google / 必应 / 百度 / 神马 / 360
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Baiduspider
+User-agent: YisouSpider
+User-agent: 360Spider
+Allow: /
+Allow: /geohot/api/v1/
+Allow: /geohot/api/mcp
+Disallow: /geohot/admin
+Disallow: /geohot/starred
+Disallow: /geohot/feedback
+Disallow: /geohot/api/
+
+# 商业 SEO 工具：只拒绝地理站 /geohot/，不影响个人站与纪念册
+User-agent: SemrushBot
+User-agent: AhrefsBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: BLEXBot
+User-agent: DataForSeoBot
+User-agent: MegaIndex
+User-agent: serpstatbot
+User-agent: MauiBot
+User-agent: ZoominfoBot
+User-agent: Mail.RU_Bot
+User-agent: SeekportBot
+Disallow: /geohot/
+
+Sitemap: https://xxc2007.me/sitemap.xml
+Sitemap: https://xxc2007.me/nc15/sitemap.xml
+Sitemap: https://xxc2007.me/geohot/sitemap.xml

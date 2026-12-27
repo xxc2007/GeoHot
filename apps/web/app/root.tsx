@@ -151,7 +151,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
         {/* RSS alternate 的标题随页面语言（shell.rssAlternateTitle）：feed 是同一份中文源，/en 页
             的 head 里不能留着「精选」两个字。放这里而不是模块级 links()，是因为 links() 读不到 location。 */}
-        <link rel="alternate" type="application/rss+xml" title={shellCopy[locale].rssAlternateTitle} href={publicPath("/feed.xml")} />
+        <link rel="alternate" type="application/rss+xml" title={shellCopy[locale].rssAlternateTitle} href={publicPath(locale === "en" ? "/en/feed.xml" : "/feed.xml")} />
+        {/* Agent Markdown: the latest items as text/markdown, same address /llms.txt points agents to. */}
+        <link rel="alternate" type="text/markdown" href={publicPath("/api/v1/agent/latest")} />
       </head>
       <body>
         {children}

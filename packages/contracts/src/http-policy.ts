@@ -116,9 +116,10 @@ export const OAUTH_PROBE_PATHS = [
 export const API_OWNED_PATTERNS: RegExp[] = [
   /^\/api\//,
   /^\/feed(\.xml|\/.*)?$/,
+  /^\/en\/feed(\.xml|\/.*)?$/,
   /^\/(rss|rss\.xml|atom\.xml)$/,
   /^\/openapi-v1\.json$/,
-  /^\/(llms\.txt|robots\.txt|sitemap\.xml|manifest\.webmanifest)$/,
+  /^\/(llms\.txt|robots\.txt|sitemap\.xml|manifest\.webmanifest|en\/llms\.txt|en\/sitemap\.xml)$/,
   /^\/sitemaps\//,
   /^\/\.well-known\//,
   /^\/(favicon\.ico|icon\.png|icon-192\.png|apple-icon\.png|logo\.svg)$/,

@@ -1,11 +1,14 @@
 // v1 items and the selected sync (snapshot + changes), read from the same public read layer.
 import type { PublicApiCategoryKey } from "@aihot/contracts/taxonomy";
+import { isLabelOnlyCopy } from "@aihot/contracts/copy";
 import { sql, type Db } from "../db.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import { newShortId } from "../lib/ids.ts";
 import { categoryCondition, API_ITEM_COLUMNS, API_ITEM_FROM, listedCondition, selectedCondition, type ApiItemRow } from "./items.ts";
 import { publicMatchCondition, searchTerms, withSearchCapacity } from "./pool.ts";
+import { sourceNameFor } from "./source-name.ts";
 import { v1Payload, type V1ItemPayload } from "./publish.ts";
+import type { SiteLang } from "@aihot/contracts/site";
 
 export interface V1ItemsQuery {
   mode: "selected" | "all";
@@ -15,27 +18,51 @@ export interface V1ItemsQuery {
   q: string | null;
   limit: number;
   cursor: string | null;
+  /** Read language (default zh). "en" uses the English membership gate and English copy where the current revision has it. */
+  lang?: SiteLang;
 }
 
 export interface V1ItemsResult {
   schemaVersion: 1;
-  query: { mode: string; category: string | null; window: string; q: string | null; by: string; ordering: string };
+  query: { mode: string; category: string | null; window: string; q: string | null; by: string; ordering: string; lang?: "en" };
   items: V1ItemPayload[];
   page: { count: number; hasMore: boolean; nextCursor: string | null };
 }
 
-export function rowToV1(row: ApiItemRow): V1ItemPayload {
+/**
+ * One public API item, projected into the requested language. Chinese is unchanged from the original
+ * projection. English follows the same rules as the /en reading layer (toItemSummary):
+ * title/summary use the English revision when it matches, else the source's original headline / Chinese
+ * summary in fallback mode; the recommended reason never falls back to Chinese; source names prefer name_en.
+ */
+export function rowToV1(row: ApiItemRow, lang: SiteLang = "zh"): V1ItemPayload {
+  if (lang !== "en") {
+    return v1Payload({
+      articleId: row.id, title: row.title, originalTitle: row.original_title, summary: row.summary, sourceName: row.source_name,
+      url: row.url, publishedAt: row.published_at, discoveredAt: row.discovered_at, category: row.category,
+      score: row.score === null ? null : Number(row.score), selected: row.selected, reason: row.reason,
+    });
+  }
+  const fresh = row.english_source_revision !== null && row.english_source_revision === row.revision;
+  const enTitle = fresh && row.title_en?.trim() && !isLabelOnlyCopy(row.title_en) ? row.title_en.trim() : null;
+  const title = enTitle ?? (row.original_title?.trim() || row.title);
+  const enSummary = fresh && row.summary_en?.trim() && !isLabelOnlyCopy(row.summary_en) ? row.summary_en.trim() : null;
+  const summary = enSummary ?? row.summary;
+  const reason = row.selected && fresh && row.reason_en?.trim() ? row.reason_en.trim() : null;
+  const sourceName = sourceNameFor("en", row.source_name, row.source_name_en ?? null, row.url);
   return v1Payload({
-    articleId: row.id, title: row.title, originalTitle: row.original_title, summary: row.summary, sourceName: row.source_name,
+    articleId: row.id, title, originalTitle: row.original_title, summary, sourceName,
     url: row.url, publishedAt: row.published_at, discoveredAt: row.discovered_at, category: row.category,
-    score: row.score === null ? null : Number(row.score), selected: row.selected, reason: row.reason,
+    score: row.score === null ? null : Number(row.score), selected: row.selected, reason,
   });
 }
 
 export async function v1Items(query: V1ItemsQuery, now = new Date()): Promise<V1ItemsResult> {
+  const lang: SiteLang = query.lang === "en" ? "en" : "zh";
   const windowMs = query.window === "24h" ? 86400000 : 7 * 86400000;
   const windowStart = new Date(now.getTime() - windowMs);
-  const binding = queryBinding({ m: query.mode, w: query.window, b: query.by, c: query.category, q: query.q });
+  // The language is part of the cursor binding only when it is en: existing Chinese cursors keep their value.
+  const binding = queryBinding({ m: query.mode, w: query.window, b: query.by, c: query.category, q: query.q, ...(lang === "en" ? { l: "en" } : {}) });
   // by=timeline is the site's own order: a selected item at its reading-group anchor, anything else at its timeline time.
   const sortCol = query.by === "published" ? sql`coalesce(p.published_at, p.discovered_at)` : query.mode === "selected" ? sql`p.sort_at` : sql`p.timeline_at`;
   let after: { a: number; i: string } | null = null;
@@ -46,7 +73,7 @@ export async function v1Items(query: V1ItemsQuery, now = new Date()): Promise<V1
     if (c.a < windowStart.getTime()) throw new InvalidCursorError("the rolling window moved past this cursor");
     after = { a: c.a, i: c.i };
   }
-  const scope = query.mode === "selected" ? selectedCondition(now) : sql`${listedCondition(now)} AND p.eligible`;
+  const scope = query.mode === "selected" ? selectedCondition(now, lang) : sql`${listedCondition(now, lang)} AND p.eligible`;
   const terms = query.q ? searchTerms(query.q) : [];
 
   const run = (db: Db) => db<(ApiItemRow & { sort_at: Date })[]>`
@@ -66,8 +93,9 @@ export async function v1Items(query: V1ItemsQuery, now = new Date()): Promise<V1
     query: {
       mode: query.mode, category: query.category, window: query.window, q: query.q, by: query.by,
       ordering: query.by === "published" ? "publishedAtDesc" : "timelineDesc",
+      ...(lang === "en" ? { lang: "en" as const } : {}),
     },
-    items: page.map(rowToV1),
+    items: page.map((row) => rowToV1(row, lang)),
     page: {
       count: page.length,
       hasMore,

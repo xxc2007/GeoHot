@@ -10,6 +10,7 @@ import { resolveStory, v1HotTopics, v1Story } from "@aihot/backend/publication/s
 import { v1Dailies, v1Daily, v1Reports, v1Report, PERIOD_FEED_LIMIT } from "@aihot/backend/publication/reports";
 import { codexResetsRecent, codexResetsSnapshot } from "@aihot/backend/monitor/read";
 import { isValidDate, isoWeekRange } from "@aihot/contracts/time";
+import { isSiteLang } from "@aihot/backend/publication/english-policy";
 import { applyPublicHeaders, QueryError, sendJsonWithEtag, sendProblem, strictQuery } from "../http/respond.ts";
 
 type Handler = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
@@ -68,7 +69,9 @@ export function publicHandler(fn: Handler): Handler {
 
 export function registerV1(app: FastifyInstance) {
   app.get("/api/v1/items", publicHandler(async (req, reply) => {
-    const q = strictQuery(req, ["mode", "category", "window", "by", "q", "limit", "cursor"]);
+    const q = strictQuery(req, ["mode", "category", "window", "by", "q", "limit", "cursor", "lang"]);
+    const langRaw = q.lang ?? "zh";
+    if (!isSiteLang(langRaw)) throw new QueryError("lang must be 'zh' or 'en'.");
     const mode = enumParam(q.mode, "mode", ["selected", "all"] as const, "selected");
     const window = enumParam(q.window, "window", ["24h", "7d"] as const, "7d");
     const by = enumParam(q.by, "by", ["timeline", "published"] as const, "timeline");
@@ -83,7 +86,7 @@ export function registerV1(app: FastifyInstance) {
     }
     const limit = intParam(q.limit, "limit", 1, 100, 50);
     if (q.cursor !== undefined && q.cursor.length === 0) throw new InvalidCursorError("empty cursor");
-    const body = await v1Items({ mode, window, by, category, q: search, limit, cursor: q.cursor ?? null });
+    const body = await v1Items({ mode, window, by, category, q: search, limit, cursor: q.cursor ?? null, lang: langRaw });
     return sendJsonWithEtag(req, reply, body, { etagPrefix: "v1-items", cacheControl: V1_CACHE_CONTROL.items });
   }));
 

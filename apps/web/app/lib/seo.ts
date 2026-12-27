@@ -164,3 +164,124 @@ export function breadcrumbLd(items: Array<{ name: string; path: string }>) {
     itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: `${base}${it.path}` })),
   };
 }
+
+function absUrl(path: string): string {
+  return path.startsWith("http") ? path : `${siteUrl()}${path}`;
+}
+
+/** WebSite：站点实体本身（AI 搜索与知识面板识别站点的入口）。 */
+export function websiteLd(locale: Locale = "zh") {
+  const base = siteUrl();
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "@id": `${base}/#website`,
+    name: SITE.name,
+    alternateName: locale === "en" ? ["GEOHOT", "GEOHOT · Geography Hotspots"] : ["地理热点", "GEOHOT 地理热点"],
+    url: base,
+    description: locale === "en" ? SITE_EN.description : SITE_DESCRIPTION,
+    inLanguage: locale === "en" ? "en" : SITE.locale,
+    publisher: { "@id": `${base}/#organization` },
+  };
+}
+
+/** Dataset：GEOHOT 一直在更新的地理动态数据集，连同它的机器可读分发入口。 */
+export function datasetLd(locale: Locale = "zh") {
+  const base = siteUrl();
+  const en = locale === "en";
+  return {
+    "@context": "https://schema.org",
+    "@type": "Dataset",
+    "@id": `${base}/#dataset`,
+    name: en ? `${SITE.name} — Geography news dataset` : `${SITE.name} — 地理热点动态数据集`,
+    description: en
+      ? "Continuously updated Chinese and English records of geography reporting: each item carries a summary, a spatial-significance score and its original source; also available as RSS and a public read-only API."
+      : "持续更新的地理资讯聚合数据：每条附中文摘要、空间显著性评分与原文出处，另有每日精选、地理日报，并可通过 RSS 与公开只读 API 获取。",
+    url: base,
+    inLanguage: en ? "en" : "zh-CN",
+    isAccessibleForFree: true,
+    temporalCoverage: "2026/..",
+    creator: { "@id": `${base}/#organization` },
+    publisher: { "@id": `${base}/#organization` },
+    distribution: [
+      { "@type": "DataDownload", name: en ? "Top Picks RSS" : "精选 RSS", encodingFormat: "application/rss+xml", contentUrl: absUrl("/feed.xml") },
+      { "@type": "DataDownload", name: en ? "Public API v1 (OpenAPI)" : "公开 API v1（OpenAPI）", encodingFormat: "application/json", contentUrl: absUrl("/openapi-v1.json") },
+      { "@type": "DataDownload", name: en ? "Agent guide (Markdown)" : "Agent 使用说明（Markdown）", encodingFormat: "text/markdown", contentUrl: absUrl("/api/v1/agent") },
+    ],
+  };
+}
+
+/** ItemList：列表页/首页里可见条目的一份有序清单。 */
+export function itemListLd(input: { name: string; path: string; locale?: Locale; items: Array<{ name: string; path: string }> }) {
+  const base = siteUrl();
+  const locale = input.locale ?? "zh";
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: input.name,
+    url: `${base}${localeAppPath(input.path, locale)}`,
+    numberOfItems: input.items.length,
+    itemListElement: input.items.map((it, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      name: it.name,
+      url: absUrl(it.path),
+    })),
+  };
+}
+
+/** CollectionPage：列表 / 归档 / 主题 / 事件档案页面的页面对象，可携带主 ItemList。 */
+export function collectionPageLd(input: {
+  name: string; description?: string | null; path: string; locale?: Locale; items?: Array<{ name: string; path: string }>;
+}) {
+  const base = siteUrl();
+  const locale = input.locale ?? "zh";
+  const url = `${base}${localeAppPath(input.path, locale)}`;
+  const list = input.items?.length
+    ? {
+        "@type": "ItemList",
+        numberOfItems: input.items.length,
+        itemListElement: input.items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, url: absUrl(it.path) })),
+      }
+    : undefined;
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: input.name,
+    ...(input.description ? { description: input.description } : {}),
+    url,
+    inLanguage: locale === "en" ? "en" : SITE.locale,
+    isPartOf: { "@id": `${base}/#website` },
+    ...(list ? { mainEntity: list } : {}),
+  };
+}
+
+/** NewsArticle：单条资讯的阅读页；isBasedOn 指向原文，避免把摘要站当成首发源。 */
+export function newsArticleLd(input: {
+  title: string; description?: string | null; path: string; locale?: Locale;
+  datePublished?: string | null; dateModified?: string | null; originalUrl?: string | null;
+  image?: string | null; section?: string | null; authorName?: string | null;
+}) {
+  const base = siteUrl();
+  const locale = input.locale ?? "zh";
+  const en = locale === "en";
+  return {
+    "@context": "https://schema.org",
+    "@type": "NewsArticle",
+    headline: input.title.slice(0, 110),
+    ...(input.description ? { description: input.description.slice(0, 200) } : {}),
+    url: `${base}${localeAppPath(input.path, locale)}`,
+    mainEntityOfPage: { "@type": "WebPage", "@id": `${base}${localeAppPath(input.path, locale)}` },
+    ...(input.datePublished ? { datePublished: input.datePublished } : {}),
+    ...(input.dateModified ? { dateModified: input.dateModified } : {}),
+    ...(input.originalUrl ? { isBasedOn: input.originalUrl } : {}),
+    ...(input.image ? { image: [absUrl(input.image)] } : {}),
+    ...(input.section ? { articleSection: input.section } : {}),
+    inLanguage: en ? "en" : SITE.locale,
+    author: input.authorName
+      ? { "@type": "Person", name: input.authorName }
+      : { "@type": "Organization", name: SITE.organization.name, url: base },
+    publisher: { "@id": `${base}/#organization` },
+    isAccessibleForFree: true,
+  };
+}

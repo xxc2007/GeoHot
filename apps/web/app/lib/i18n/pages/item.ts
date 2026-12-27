@@ -38,10 +38,12 @@ const zh = {
   shareLink: "分享链接",
   makePoster: "生成分享海报",
   copyLink: "复制链接",
+  copySummary: "复制摘要",
   exportMarkdown: "导出 Markdown",
 
   /** 操作结果的两条 toast。 */
   toastCopied: "链接已复制",
+  toastSummaryCopied: "摘要已复制",
   shareFailed: "分享没成功，请手动复制地址栏",
   copyFailed: "复制没成功，请手动复制地址栏",
 
@@ -137,9 +139,11 @@ const en: typeof zh = {
   shareLink: "Share link",
   makePoster: "Create share poster",
   copyLink: "Copy link",
+  copySummary: "Copy summary",
   exportMarkdown: "Export Markdown",
 
   toastCopied: "Link copied",
+  toastSummaryCopied: "Summary copied",
   shareFailed: "Couldn't share — copy the URL from the address bar",
   copyFailed: "Couldn't copy — copy the URL from the address bar",
 

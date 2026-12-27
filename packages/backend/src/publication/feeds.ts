@@ -12,6 +12,9 @@ import { PERIOD_FEED_LIMIT, readableReports, reportHeadline, type ReportKind } f
 import { textToHtml } from "../content/sanitize.ts";
 import { categoryCondition, listedCondition, selectedCondition, xView, type ItemRow } from "./items.ts";
 import { dailyUrl, itemUrl, reportUrl, siteUrl } from "./links.ts";
+import { isLabelOnlyCopy } from "@aihot/contracts/copy";
+import { englishReadyCondition } from "./readiness-en.ts";
+import { sourceNameFor } from "./source-name.ts";
 
 interface FeedMeta {
   id: string;
@@ -59,7 +62,7 @@ function pubDateOf(r: { window_end: Date | null; generated_at: Date }): Date {
   return r.window_end ?? r.generated_at;
 }
 
-function channel(meta: { title: string; description: string; homePath: string; selfPath: string; ttl: number }, items: string[], built?: Date): string {
+function channel(meta: { title: string; description: string; homePath: string; selfPath: string; ttl: number }, items: string[], built?: Date, language = "zh-CN"): string {
   // <lastBuildDate>：逐条 pubDate 有而频道头没有，聚合器只能自己猜频道有多新。
   // 口径与首条 pubDate 相同（条目 feed 取首条的 coalesce(published_at, discovered_at)，
   // 日报/周月报取窗口尾——见 pubDateOf）；空频道时回退到调用方的 now。
@@ -70,7 +73,7 @@ function channel(meta: { title: string; description: string; homePath: string; s
     <title>${escapeXml(meta.title)}</title>
     <link>${escapeXml(siteUrl(meta.homePath))}</link>
     <description>${escapeXml(meta.description)}</description>
-    <language>zh-CN</language>${builtTag}
+    <language>${language}</language>${builtTag}
     <atom:link href="${escapeXml(siteUrl(meta.selfPath))}" rel="self" type="application/rss+xml" />
     <ttl>${meta.ttl}</ttl>
     <generator>${escapeXml(`${SITE.name} (${siteUrl("/agent")})`)}</generator>
@@ -278,4 +281,102 @@ export async function reportFeed(kind: "weekly" | "monthly"): Promise<string> {
 
 export function isFeedCategory(v: string): v is PublicApiCategoryKey {
   return (PUBLIC_API_CATEGORY_KEYS as readonly string[]).includes(v);
+}
+
+// ---------------------------------------------------------------------------
+// English feeds (/en/feed.xml, /en/feed/full.xml, /en/feed/all.xml, /en/feed/category/<slug>.xml)
+// ---------------------------------------------------------------------------
+// These feeds promise English only. They use the strict English readiness gate regardless of
+// ENGLISH_TEXT (coverage is partial: a few percent of publications), so a Chinese-gate item that merely
+// has an English-looking projection never leaks into an English feed. English members are listed by the
+// title/summary of the current English copy; untranslated fields fall back to the source's own headline.
+
+type EnFeedRow = {
+  id: string; title: string; original_title: string | null; title_en: string | null; summary: string | null; summary_en: string | null;
+  revision: number; english_source_revision: number | null; url: string; category: string | null;
+  published_at: Date | null; discovered_at: Date; source_name: string; source_name_en: string | null;
+  channel?: string; syndicate?: boolean | null; language?: string | null; body_html?: string | null;
+  tr_en_html?: string | null; tr_en_text?: string | null; tr_en_complete?: boolean | null;
+};
+
+function englishCopy(r: EnFeedRow): { title: string; summary: string | null } {
+  const fresh = r.english_source_revision !== null && r.english_source_revision === r.revision;
+  const enTitle = fresh && r.title_en?.trim() && !isLabelOnlyCopy(r.title_en) ? r.title_en.trim() : null;
+  const title = enTitle ?? (r.original_title?.trim() || r.title);
+  const enSummary = fresh && r.summary_en?.trim() && !isLabelOnlyCopy(r.summary_en) ? r.summary_en.trim() : null;
+  return { title, summary: enSummary ?? r.summary };
+}
+
+function itemXmlEn(r: EnFeedRow, includeContent: boolean): string {
+  const aihot = siteUrl(`/en/items/${r.id}`);
+  const { title, summary } = englishCopy(r);
+  const sourceName = sourceNameFor("en", r.source_name, r.source_name_en, r.url);
+  const description = `<p>${escapeXml(summary ?? "")}</p>\n<p>🔗 <a href="${escapeXml(r.url)}">Read the original</a></p>\n<p>via ${escapeXml(SITE.name)} · <a href="${aihot}">${aihot}</a></p>`;
+  const label = r.category ? CATEGORY_LABELS[r.category as PublicApiCategoryKey] : undefined;
+  const category = label ? `\n      <category>${escapeXml(label)}</category>` : "";
+  let content = "";
+  if (includeContent && r.syndicate) {
+    const html = r.language === "en" && r.body_html ? r.body_html : r.tr_en_complete && r.tr_en_html ? r.tr_en_html : r.tr_en_text ? textToHtml(r.tr_en_text) : null;
+    if (html) {
+      const attributed = `${proxyBodyImages(html, true, FEED_IMAGE_SECONDS)}<p>—— Curated by ${escapeXml(SITE.name)}. Full story and more: <a href="${aihot}">${aihot}</a></p>`;
+      content = `\n      <content:encoded>${cdata(attributed)}</content:encoded>`;
+    }
+  }
+  const pub = r.published_at ?? r.discovered_at;
+  return `    <item>
+      <title>${cdata(title)}</title>
+      <link>${aihot}</link>
+      <description>${cdata(description)}</description>${content}${category}
+      <pubDate>${rfc822(pub)}</pubDate>
+      <guid isPermaLink="false">${escapeXml(r.id)}</guid>
+      <author>${AUTHOR} (${escapeXml(sourceName)})</author>
+    </item>`;
+}
+
+/** English-ready items: /en/feed.xml (selected), /en/feed/full.xml, /en/feed/all.xml, /en/feed/category/<slug>.xml. */
+export async function itemFeedEn<K extends ItemFeedKind>(
+  kind: K,
+  category: K extends "all" ? null : PublicApiCategoryKey | null,
+  now = new Date(),
+): Promise<string> {
+  const includeContent = kind === "selected-full";
+  const recent = new Date(now.getTime() - 7 * 86400_000);
+  const scope = kind === "all"
+    ? sql`${englishReadyCondition(now, false)} AND p.eligible AND coalesce(p.published_at, p.discovered_at) > ${recent}
+        AND coalesce(p.published_at, p.discovered_at) <= ${now}`
+    : sql`${englishReadyCondition(now, true)} ${categoryCondition(category)}
+        ${category ? sql`AND coalesce(p.published_at, p.discovered_at) >= ${recent}
+        AND coalesce(p.published_at, p.discovered_at) <= ${now}` : sql``}`;
+  const rows = await sql<EnFeedRow[]>`
+    WITH page AS MATERIALIZED (
+      SELECT p.article_id FROM publications p WHERE ${scope}
+      ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id DESC LIMIT 50
+    )
+    SELECT p.article_id AS id, p.title, p.original_title, p.title_en, p.summary, p.summary_en, p.revision, p.english_source_revision,
+           p.url, p.category, p.published_at, p.discovered_at, s.name AS source_name, s.name_en AS source_name_en
+      ${includeContent ? sql`, p.channel, p.syndicate, a.language, a.body_html, tr_en.body_html AS tr_en_html, tr_en.body_text AS tr_en_text, tr_en.complete AS tr_en_complete` : sql``}
+    FROM page JOIN publications p ON p.article_id = page.article_id JOIN sources s ON s.id = p.source_id
+    ${includeContent ? sql`LEFT JOIN articles a ON a.id = p.article_id AND p.syndicate
+      LEFT JOIN translations tr_en ON tr_en.article_id = p.article_id AND tr_en.lang = 'en' AND tr_en.revision >= a.revision` : sql``}
+    ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id DESC`;
+  let meta: { title: string; description: string; homePath: string; selfPath: string; ttl: number };
+  if (category) {
+    const label = CATEGORY_LABELS[category] ?? category;
+    meta = {
+      title: includeContent ? `${SITE.name} — ${label} (full text)` : `${SITE.name} — ${label}`,
+      description: includeContent
+        ? `${SITE.name} English picks in "${label}" with full text where the source explicitly allows redistribution.`
+        : `${SITE.name} English picks in "${label}".`,
+      homePath: "/en",
+      selfPath: includeContent ? `/en/feed/full/category/${category}.xml` : `/en/feed/category/${category}.xml`,
+      ttl: 30,
+    };
+  } else if (kind === "all") {
+    meta = { title: `${SITE.name} — All English-ready news`, description: `Public items from the last 7 days that have a complete English copy, newest by publication time.`, homePath: "/en/all", selfPath: "/en/feed/all.xml", ttl: 30 };
+  } else if (kind === "selected-full") {
+    meta = { title: `${SITE.name} — Top Picks (full text)`, description: `The latest 50 English-ready picks; inlines the body only where the source explicitly allows redistribution.`, homePath: "/en", selfPath: "/en/feed/full.xml", ttl: 30 };
+  } else {
+    meta = { title: `${SITE.name} — Top Picks`, description: `The latest 50 English-ready picks, with links to the English item page and the original.`, homePath: "/en", selfPath: "/en/feed.xml", ttl: 30 };
+  }
+  return channel(meta, rows.map((r) => itemXmlEn(r, includeContent)), rows[0] ? (rows[0].published_at ?? rows[0].discovered_at) : now, "en");
 }

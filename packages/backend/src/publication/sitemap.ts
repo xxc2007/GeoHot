@@ -1,8 +1,11 @@
-// Sitemap from the same public metadata as pages: reports, topics and their pages,
-// the latest 500 stories, leaderboard pages and indexable items. Cached ~5 minutes and rebuilt in the
-// background after that (crawlers get the previous copy meanwhile); if the database fails, the last
-// successful sitemap is served (never an empty one). Bounded.
+// Sitemap bundle from the same public metadata as pages: an index at /sitemap.xml plus shards
+// (/sitemaps/pages.xml, topics.xml, stories.xml, reports.xml, items-YYYY-MM.xml, en-*.xml, news.xml)
+// and an English index at /en/sitemap.xml. Page lists come from the same gates as the pages themselves;
+// the latest 500 stories, leaderboard pages (when enabled) and indexable items are included. Cached ~5
+// minutes and rebuilt in the background after that; if the database fails, the last successful bundle
+// is served (never an empty one). Bounded.
 import { FEATURES } from "@aihot/industry/features";
+import { SITE } from "@aihot/industry/site";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.ts";
@@ -13,7 +16,7 @@ import { siteUrl } from "./links.ts";
 import { chineseCopyCondition } from "./items.ts";
 import { FACT_MEMBER_ROLES } from "./rules.ts";
 import { CJK_COPY_PATTERN } from "@aihot/contracts/copy";
-import { releasedCondition, selectedCondition } from "./items.ts";
+import { releasedCondition } from "./items.ts";
 import { listReports } from "./reports.ts";
 import { leaderboardUrls } from "../leaderboard/read.ts";
 import { topicPageCounts } from "./topics.ts";
@@ -28,10 +31,17 @@ async function leaderboardDetailUrls(): Promise<string[]> {
 const MAX_URLS = 45_000;
 /** 英文内容页的单独名额：不挤占中文名额（中文内容页永远优先）。 */
 const MAX_EN_URLS = 5_000;
+const NEWS_LIMIT = 1000;
 const TTL_MS = 5 * 60 * 1000;
-const CACHE_FILE = path.join(config.dataDir, "sitemap-last.xml");
+const CACHE_FILE = path.join(config.dataDir, "sitemap-last.json");
 
-let lastGood: string | null = null;
+export interface SitemapBundle {
+  index: string;
+  enIndex: string;
+  shards: Record<string, string>;
+}
+
+let lastGood: SitemapBundle | null = null;
 
 interface Entry {
   loc: string;
@@ -40,34 +50,73 @@ interface Entry {
   priority?: number;
 }
 
-async function build(readAt = new Date()): Promise<string> {
+type NewsRow = { id: string; title: string; pub: Date; t: Date };
+
+const XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>';
+
+function urlsetXml(entries: Entry[]): string {
+  const body = entries.map((e) => {
+    const parts = [`<loc>${escapeXml(siteUrl(e.loc))}</loc>`];
+    if (e.lastmod) parts.push(`<lastmod>${e.lastmod.toISOString()}</lastmod>`);
+    if (e.changefreq) parts.push(`<changefreq>${e.changefreq}</changefreq>`);
+    if (e.priority !== undefined) parts.push(`<priority>${e.priority}</priority>`);
+    return `<url>\n${parts.join("\n")}\n</url>`;
+  }).join("\n");
+  return `${XML_HEAD}\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+}
+
+function newsXml(rows: NewsRow[]): string {
+  const body = rows.map((r) => {
+    const loc = escapeXml(siteUrl(`/items/${r.id}`));
+    return `<url>\n<loc>${loc}</loc>\n<news:news>\n<news:publication>\n<news:name>${escapeXml(SITE.name)}</news:name>\n<news:language>zh</news:language>\n</news:publication>\n<news:publication_date>${r.pub.toISOString()}</news:publication_date>\n<news:title>${escapeXml(r.title)}</news:title>\n<lastmod>${r.t.toISOString()}</lastmod>\n</news:news>\n</url>`;
+  }).join("\n");
+  return `${XML_HEAD}\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">\n${body}\n</urlset>\n`;
+}
+
+function monthKey(d?: Date | null): string {
+  return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 7) : "undated";
+}
+
+/** Which shard a public URL belongs to. Items are split by month; English pages have their own series. */
+export function shardOf(e: Entry): string {
+  const loc = e.loc;
+  const en = loc === "/en" || loc.startsWith("/en/");
+  const p = en ? (loc === "/en" ? "/" : loc.slice(3)) : loc;
+  const pre = en ? "en-" : "";
+  if (p.startsWith("/items/")) return `${pre}items-${monthKey(e.lastmod)}`;
+  if (p.startsWith("/story/")) return `${pre}stories`;
+  if (p.startsWith("/topics")) return `${pre}topics`;
+  if ((p.startsWith("/daily/") && p !== "/daily/archive") || p.startsWith("/weekly/") || p.startsWith("/monthly/")) return `${pre}reports`;
+  return `${pre}pages`;
+}
+
+function indexXml(items: Array<{ name: string; lastmod: Date | null }>): string {
+  const body = items.map((s) => {
+    const parts = [`<loc>${escapeXml(siteUrl(`/sitemaps/${s.name}.xml`))}</loc>`];
+    if (s.lastmod) parts.push(`<lastmod>${s.lastmod.toISOString()}</lastmod>`);
+    return `<sitemap>\n${parts.join("\n")}\n</sitemap>`;
+  }).join("\n");
+  return `${XML_HEAD}\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`;
+}
+
+async function buildEntries(readAt = new Date()): Promise<Entry[]> {
   const entries: Entry[] = [];
   // The page timestamps describe what a reader can actually open, so they come from the same predicate the
-  // lists use: public, released, selected and with Chinese copy. A raw `max(timeline_at)` over every public
-  // selected row stamped the front page with an item that is not on it (still waiting behind the gate, or
-  // with no Chinese title), which is a lastmod a crawler can never reproduce.
-  const [latestItem] = await sql<{ t: Date | null }[]>`SELECT max(p.timeline_at) AS t FROM publications p WHERE ${selectedCondition(readAt)}`;
-  // Editions come through the same gate every other outlet uses. Reading the table raw advertised blank
-  // issues: eight `/daily/<日期>` locs of which seven opened onto 「本期没有入选内容」.
+  // lists use: public, released, selected and with Chinese copy.
+  const [latestItem] = await sql<{ t: Date | null }[]>`SELECT max(p.timeline_at) AS t FROM publications p WHERE ${selectedChineseCondition(readAt)}`;
   const [dailyIndex, weeklyIndex, monthlyIndex] = await Promise.all([
     listReports("daily"),
     listReports("weekly"),
     listReports("monthly"),
   ]);
   const latestDaily = dailyIndex[0] ? { key: dailyIndex[0].key, t: new Date(dailyIndex[0].generatedAt) } : null;
-  // 首页/列表卡的 lastmod 时钟。放行门（releasedCondition）一律用本构建的 readAt：同文件里 items
-  // 查询已经这么用（见下），stories 曾用 `now`（= latestItem.t，最新精选条的过去时刻）——
-  // visible_after 落在两者之间的故事页这轮构建不列，下一轮才列，双钟口径归一。
   const now = latestItem?.t ?? new Date();
-  // 英文界面框架（apps/web routes.ts 的 /en 前缀副本路由）与这十三页一一对应，lastmod/changefreq/
-  // priority 同参：这些页是界面 chrome 的英文版，始终列出。
-  // 英文内容页（条目/事件/主题/日报）只在 `ENGLISH_TEXT=strict` 时另列，并且用单独名额
-  // （`MAX_EN_URLS`）——`fallback` 模式的中文回退页不能当英文页承诺给爬虫。
   const staticPages: Entry[] = [
     { loc: "/", lastmod: now, changefreq: "hourly", priority: 1 },
     { loc: "/all", lastmod: now, changefreq: "hourly", priority: 0.9 },
     { loc: "/daily", lastmod: latestDaily?.t, changefreq: "daily", priority: 0.9 },
     { loc: "/hot", lastmod: now, changefreq: "hourly", priority: 0.9 },
+    { loc: "/stories", lastmod: now, changefreq: "hourly", priority: 0.8 },
     { loc: "/daily/archive", lastmod: latestDaily?.t, changefreq: "daily", priority: 0.7 },
     { loc: "/weekly", changefreq: "weekly", priority: 0.7 },
     { loc: "/monthly", changefreq: "monthly", priority: 0.6 },
@@ -95,16 +144,13 @@ async function build(readAt = new Date()): Promise<string> {
   ]) {
     entries.push({ loc: `/${r.kind}/${r.key}`, lastmod: new Date(r.at), changefreq: r.kind === "daily" ? "never" : "monthly", priority: 0.6 });
   }
+  // Topic hubs only: paginated topic pages stay linked from the hub but are kept out of the sitemap so crawl
+  // budget goes to the hub and the items (AIHOT likewise keeps its topic pages out of crawl promises).
   for (const t of await topicPageCounts()) {
     if (!t.indexable) continue;
-    entries.push({ loc: `/topics/${t.slug}`, lastmod: t.latest, changefreq: "daily", priority: 0.6 });
-    for (let p = 2; p <= t.pages; p++) entries.push({ loc: `/topics/${t.slug}/page/${p}`, lastmod: t.latest, changefreq: "weekly", priority: 0.3 });
+    entries.push({ loc: `/topics/${t.slug}`, lastmod: t.latest ?? null, changefreq: "daily", priority: 0.6 });
   }
-  // Stories with reports of their own; pages that only gather reports grouped elsewhere (imported story
-  // levels, regrouped history) are reachable but not listed. `title ~ CJK` narrows "listed" to what the site
-  // can hand a crawler in Chinese: 2026-10-04 晚 measured 474 English-only story pages, and the page gate for
-  // them was tried and reverted (see `events/story-reports.ts` and `docs/known-issues.md`) — a page may stay
-  // reachable, but this list is the one place that *promises* content to search engines.
+  // Stories with reports of their own; pages that only gather reports grouped elsewhere are reachable but not listed.
   const stories = await sql<{ public_id: string; latest_at: Date | null }[]>`
     SELECT public_id::text, latest_at FROM stories WHERE merged_into IS NULL AND title ~ ${CJK_COPY_PATTERN} AND EXISTS (
       SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
@@ -112,22 +158,16 @@ async function build(readAt = new Date()): Promise<string> {
         AND ${releasedCondition(readAt)})
     ORDER BY latest_at DESC NULLS LAST LIMIT 500`;
   for (const s of stories) entries.push({ loc: `/story/${s.public_id}`, lastmod: s.latest_at, changefreq: "daily", priority: 0.5 });
-  // Model pages exist only for models on a public top-30 board; source pages for every registered source.
   if (FEATURES.leaderboard) for (const loc of await leaderboardDetailUrls()) entries.push({ loc, changefreq: "weekly", priority: 0.4 });
-  // Indexable item pages — minus anything the release gate still holds back: `indexable` is a stored
-  // projection (nothing recomputes it when an embargo lifts), so the gate has to be applied here. Listing
-  // an embargoed item is how a URL that answers 404 for its first three minutes gets handed to a crawler.
-  // The table is aliased because `releasedCondition` qualifies its columns (`p.selected`): without the
-  // alias every build threw 42P01 and /sitemap.xml answered 503 on a fresh install.
-  // `MAX_URLS - entries.length` 在 entries 已经装满时会变成负数，而 PostgreSQL 拒绝负 LIMIT
-  // （整份 sitemap 直接 503）。没有名额就不查，名额用 Math.max(0, …) 夹住。
+  // Indexable item pages — minus anything the release gate still holds back.
   const room = Math.max(0, MAX_URLS - entries.length);
   const items = room === 0 ? [] : await sql<{ id: string; t: Date }[]>`
     SELECT p.article_id AS id, p.updated_at AS t FROM publications p
     WHERE p.visibility = 'public' AND p.indexable AND ${releasedCondition(readAt)} AND ${chineseCopyCondition()} ORDER BY p.timeline_at DESC LIMIT ${room}`;
   for (const it of items) entries.push({ loc: `/items/${it.id}`, lastmod: it.t, changefreq: "monthly", priority: 0.5 });
 
-  // 英文内容页：只有 strict 才列。每条都按英文门验证，回退中文的页面不承诺。
+  // English content pages: only in strict English mode, each verified by the English gate so a page that
+  // falls back to Chinese is never promised to crawlers.
   if (englishTextMode() === "strict") {
     const en: Entry[] = [];
     const enItemGate = englishReadyCondition(readAt);
@@ -143,18 +183,14 @@ async function build(readAt = new Date()): Promise<string> {
           AND ${releasedCondition(readAt)})
       ORDER BY latest_at DESC NULLS LAST LIMIT ${Math.max(0, MAX_EN_URLS - en.length)}`;
     for (const s of enStories) en.push({ loc: `/en/story/${s.public_id}`, lastmod: s.latest_at, changefreq: "daily", priority: 0.4 });
-    // 英文主题页只在主题名有英文时列；计数用 en 名单（与页面同一套成员门）。
     const enCounts = new Map((await topicPageCounts(readAt, "en")).map((t) => [t.slug, t]));
     const enTopics = await sql<{ slug: string; name_en: string | null; dormant_at: Date | null }[]>`
       SELECT slug, name_en, dormant_at FROM topics WHERE nullif(btrim(name_en), '') IS NOT NULL AND dormant_at IS NULL ORDER BY position`;
     for (const t of enTopics) {
       const c = enCounts.get(t.slug);
       if (!c?.indexable) continue;
-      en.push({ loc: `/en/topics/${t.slug}`, lastmod: c.latest, changefreq: "daily", priority: 0.4 });
-      for (let p = 2; p <= c.pages; p++) en.push({ loc: `/en/topics/${t.slug}/page/${p}`, lastmod: c.latest, changefreq: "weekly", priority: 0.2 });
+      en.push({ loc: `/en/topics/${t.slug}`, lastmod: c.latest ?? null, changefreq: "daily", priority: 0.4 });
     }
-    // 英文刊面直接取 `/en` 索引的门（`listReports(..., 'en')`）：它与 `loadReport` 共用同一对判据。
-    // 以前这里另写一条 SQL，只查散文与快照数量；引用快照没覆盖全的旧刊会既进 sitemap 又在详情页 404。
     const [enDailies, enWeeklies, enMonthlies] = await Promise.all([
       listReports("daily", undefined, "en"),
       listReports("weekly", undefined, "en"),
@@ -173,42 +209,90 @@ async function build(readAt = new Date()): Promise<string> {
     }
     entries.push(...en.slice(0, MAX_EN_URLS));
   }
-
-  const body = entries
-    .slice(0, MAX_URLS + MAX_EN_URLS)
-    .map((e) => {
-      const parts = [`<loc>${escapeXml(siteUrl(e.loc))}</loc>`];
-      if (e.lastmod) parts.push(`<lastmod>${e.lastmod.toISOString()}</lastmod>`);
-      if (e.changefreq) parts.push(`<changefreq>${e.changefreq}</changefreq>`);
-      if (e.priority !== undefined) parts.push(`<priority>${e.priority}</priority>`);
-      return `<url>\n${parts.join("\n")}\n</url>`;
-    })
-    .join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+  return entries.slice(0, MAX_URLS + MAX_EN_URLS);
 }
 
-const sitemap = cached(refreshSitemap, { freshMs: TTL_MS, maxStaleMs: 60 * 60_000 });
+// Kept as a tiny helper so buildEntries reads like the page gate it mirrors (the SQL fragments are pulled in above).
+function selectedChineseCondition(readAt: Date) {
+  return sql`p.visibility = 'public' AND p.selected AND ${releasedCondition(readAt)} AND ${chineseCopyCondition()}`;
+}
+
+async function buildNews(readAt: Date): Promise<NewsRow[]> {
+  const since = new Date(readAt.getTime() - 48 * 3600_000);
+  return sql<NewsRow[]>`
+    SELECT p.article_id AS id, p.title, coalesce(p.published_at, p.discovered_at) AS pub, p.updated_at AS t
+    FROM publications p
+    WHERE p.visibility = 'public' AND p.indexable AND ${releasedCondition(readAt)} AND ${chineseCopyCondition()}
+      AND coalesce(p.published_at, p.discovered_at) >= ${since} AND coalesce(p.published_at, p.discovered_at) <= ${readAt}
+    ORDER BY pub DESC LIMIT ${NEWS_LIMIT}`;
+}
+
+async function buildBundle(readAt = new Date()): Promise<SitemapBundle> {
+  const entries = await buildEntries(readAt);
+  const groups = new Map<string, Entry[]>();
+  for (const e of entries) {
+    const name = shardOf(e);
+    const list = groups.get(name);
+    if (list) list.push(e); else groups.set(name, [e]);
+  }
+  const shards: Record<string, string> = {};
+  const indexItems: Array<{ name: string; lastmod: Date | null }> = [];
+  for (const [name, list] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    shards[name] = urlsetXml(list);
+    const max = list.reduce<number>((m, e) => Math.max(m, e.lastmod instanceof Date ? e.lastmod.getTime() : 0), 0);
+    indexItems.push({ name, lastmod: max ? new Date(max) : null });
+  }
+  const news = await buildNews(readAt);
+  if (news.length) {
+    shards.news = newsXml(news);
+    indexItems.push({ name: "news", lastmod: news[0]?.t ?? readAt });
+  }
+  indexItems.sort((a, b) => a.name.localeCompare(b.name));
+  const index = indexXml(indexItems);
+  const enItems = indexItems.filter((i) => i.name.startsWith("en-"));
+  // The English index also carries the shared chrome pages and the English-ready feeds are listed in /en/llms.txt.
+  const enIndex = indexXml(enItems.length ? enItems : indexItems.filter((i) => i.name === "pages"));
+  return { index, enIndex, shards };
+}
+
+const sitemap = cached(refreshBundle, { freshMs: TTL_MS, maxStaleMs: 60 * 60_000 });
 
 export function sitemapXml(): Promise<string> {
-  return sitemap.get();
+  return sitemap.get().then((b) => b.index);
 }
 
-async function refreshSitemap(): Promise<string> {
+export function enSitemapXml(): Promise<string> {
+  return sitemap.get().then((b) => b.enIndex);
+}
+
+export async function sitemapShardXml(name: string): Promise<string | null> {
+  if (!/^[a-z0-9-]+$/.test(name)) return null;
+  const bundle = await sitemap.get();
+  return bundle.shards[name] ?? null;
+}
+
+async function refreshBundle(): Promise<SitemapBundle> {
   try {
-    const xml = await build();
-    lastGood = xml;
+    const bundle = await buildBundle();
+    lastGood = bundle;
     await mkdir(path.dirname(CACHE_FILE), { recursive: true });
-    // A read-only data directory is a real deployment state (the container mounts it ro), and the sitemap
-    // still serves from memory, so this must not fail the build. It must not be invisible either: the file
-    // is the fallback for the next restart, and a silently missing one is discovered at the worst time.
-    await writeFile(CACHE_FILE, xml).catch((error) => {
+    await writeFile(CACHE_FILE, JSON.stringify(bundle)).catch((error) => {
       console.log(JSON.stringify({ level: "warn", msg: `sitemap cache file not written: ${CACHE_FILE}`, error: String(error) }));
     });
-    return xml;
+    return bundle;
   } catch (error) {
+    console.log(JSON.stringify({ level: "warn", msg: "sitemap build failed; serving last good bundle", error: String(error) }));
     if (lastGood) return lastGood;
-    const last = await readFile(CACHE_FILE, "utf8").catch(() => null);
-    if (last) return last;
+    try {
+      const cachedBundle = JSON.parse(await readFile(CACHE_FILE, "utf8")) as SitemapBundle;
+      if (cachedBundle && typeof cachedBundle.index === "string" && cachedBundle.shards) {
+        lastGood = cachedBundle;
+        return cachedBundle;
+      }
+    } catch { /* fall through and report the original error */ }
     throw error;
   }
 }
+
+/** Kept for callers that imported the old single-file helper. */
+export const SITEMAP_CACHE_FILE = CACHE_FILE;

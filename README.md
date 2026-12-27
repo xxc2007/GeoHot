@@ -104,13 +104,13 @@ GEOHOT 基于开源框架 [AIHOT](https://github.com/KKKKhazix/AIHOT) 构建，�
 |---|---|
 | `/` · `/en/` · `/all` | 中英双语精选信息流与全部动态，支持搜索与学科筛选 |
 | `/story/:publicId` · `/items/:id` | 事件综述、多源报道时间线与单条资讯详情 |
-| `/hot` · `/topics` | 实时热点榜与地理主题追踪页 |
+| `/hot` · `/stories` · `/topics` | 实时热点榜、事件档案（`/en/stories`）与地理主题追踪页
 | `/daily` · `/weekly` · `/monthly` | 地理日报、周报、月报与完整历史存档 |
 | `/starred` · `/agent` · `/feedback` | 浏览器本地收藏、开发者 / MCP 接入说明与读者反馈 |
 
-- **RSS**：精选 [`/feed.xml`](https://xxc2007.me/geohot/feed.xml)、全部 `/feed/all.xml`、日报 `/feed/daily.xml` 及分类订阅。
-- **公开 API**：只读端点 `/api/v1/`，规范见 [`openapi-v1.json`](https://xxc2007.me/geohot/openapi-v1.json)。
-- **AI Agent 接入**：原生 MCP 端点 `/api/mcp` 配套 `/llms.txt`，详见[接入页面](https://xxc2007.me/geohot/agent)；实时规模见[站点统计](https://xxc2007.me/geohot/api/site/stats)。
+- **RSS**：精选 [`/feed.xml`](https://xxc2007.me/geohot/feed.xml)、全部 `/feed/all.xml`、日报 `/feed/daily.xml` 及分类订阅；英文就绪条目另有 `/en/feed.xml`、`/en/feed/all.xml` 与英文分类订阅。
+- **公开 API**：只读端点 `/api/v1/`（`items` 支持 `lang=en`），规范见 [`openapi-v1.json`](https://xxc2007.me/geohot/openapi-v1.json)。
+- **AI Agent 接入**：原生 MCP 端点 `/api/mcp`、11 个 Agent Markdown 端点（入口 [`/api/v1/agent`](https://xxc2007.me/geohot/api/v1/agent)）配套 `/llms.txt` 与 `/en/llms.txt`，详见[接入页面](https://xxc2007.me/geohot/agent)；站点地图为分片索引 `/sitemap.xml`（含 `/sitemaps/news.xml`）；实时规模见[站点统计](https://xxc2007.me/geohot/api/site/stats)。
 
 ## 可靠性与观测
 

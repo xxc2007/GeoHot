@@ -211,6 +211,30 @@ function ApiTab({ base }: { base: string }) {
           c.api.note5,
         ]} />
       </Section>
+      <Section title={c.api.markdownTitle}>
+        <p>{c.api.markdownLead}</p>
+        <div className="mt-3 overflow-x-auto rounded-card border border-line bg-surface">
+          <table className="w-full min-w-[560px] text-left text-[13.5px]">
+            <thead className="bg-bg-sunk text-ink-3"><tr><th className="px-3 py-2 font-medium">{c.api.colPath}</th><th className="px-3 py-2 font-medium">{c.api.colDesc}</th></tr></thead>
+            <tbody className="divide-y divide-line">
+              {([
+                ["/api/v1/agent", c.api.mdGuide],
+                ["/api/v1/agent/latest", c.api.mdLatest],
+                ["/api/v1/agent/search?q=", c.api.mdSearch],
+                ["/api/v1/agent/hot", c.api.mdHot],
+                ["/api/v1/agent/stories/{publicId}", c.api.mdStory],
+                ["/api/v1/agent/daily", c.api.mdDaily],
+                ["/api/v1/agent/weekly", c.api.mdWeekly],
+                ["/api/v1/agent/monthly", c.api.mdMonthly],
+              ] as const).map(([p, d]) => (
+                <tr key={p}><td className="px-3 py-2 font-mono text-[12.5px] text-ink">{p}</td><td className="px-3 py-2 text-ink-2">{d}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <CodeBlock lang="bash" code={c.api.markdownExample(base)} />
+        <p className="mt-2">{c.api.markdownNote}</p>
+      </Section>
       <Section title={c.api.snapshotTitle}>
         <CodeBlock lang="bash" code={c.api.snapshotCode(base)} />
         <p>{c.api.snapshotNote}</p>

@@ -24,6 +24,7 @@ const zh = {
   /** 中文不随数字变形；计数仍单独由页面包一层 `.num`，这里只出量词。 */
   leadFilledPost: (_count: string, hours: string) => ` 个${withSubject("事件")}`,
   leadEmpty: (hours: string) => `过去 ${hours} 小时还没有讨论够热的${withSubject("事件")}`,
+  archiveLink: "浏览事件档案",
   /** 更新时间行的前后两段（时间由页面用 `<span class="num">` 包好）。 */
   updatedPre: "",
   updatedPost: " 更新 · 按讨论热度排序",
@@ -118,6 +119,7 @@ const en: typeof zh = {
   /** 1 个事件说 "The 1 event"，不是 "The 1 events"（2026-11-23 验收实测）。 */
   leadFilledPost: (count: string, hours: string) => ` ${count === "1" ? "event" : "events"} most discussed in the past ${hours} hours`,
   leadEmpty: (hours: string) => `In the past ${hours} hours, no event has drawn enough discussion yet`,
+  archiveLink: "Browse the story archive",
   updatedPre: "Updated ",
   updatedPost: " · ranked by discussion heat",
   updatedAt: (iso: string) => {
