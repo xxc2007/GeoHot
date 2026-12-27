@@ -18,7 +18,10 @@ export async function loader({ request }: { request: Request }) {
   const locale = localeFromPath(url.pathname);
   const raw = url.searchParams.get("page");
   const page = raw && /^\d+$/.test(raw) ? Math.min(Math.max(Number(raw), 1), 400) : 1;
-  const data = await loadOr404<StoryArchivePage>(withLang(`/api/site/stories-archive?page=${page}`, locale), { signal: request.signal });
+  // The archive counts every story behind the release gate; on a cold database that read measured
+  // 4.4 s against the 3.5 s default (2026-12-27, /en/stories 503). Its own 5-minute cache serves the
+  // last answer while refreshing, so only the first read after a restart pays, and it gets 10 s.
+  const data = await loadOr404<StoryArchivePage>(withLang(`/api/site/stories-archive?page=${page}`, locale), { signal: request.signal, budgetMs: 10_000 });
   return { data };
 }
 

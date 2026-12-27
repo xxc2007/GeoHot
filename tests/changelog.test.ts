@@ -11,7 +11,7 @@ import { test } from "node:test";
 const read = () =>
   JSON.parse(readFileSync(new URL("../industry/changelog.json", import.meta.url), "utf8")) as {
     latestVersion: string;
-    releases: Array<{ date: string; time: string; kind: string; title: string; body: string[] }>;
+    releases: Array<{ date: string; time: string; kind: string; title: string; body: string[]; major?: boolean }>;
   };
 
 test("changelog.json parses and keeps its two conventions", () => {
@@ -39,5 +39,20 @@ test("changelog entries stay short enough to scan", () => {
     for (const line of r.body) {
       assert.ok(line.trim().length <= 80, `${r.date} ${r.time} 有一行太长：${line.slice(0, 30)}…`);
     }
+  }
+});
+
+// 每个 major 条目都要有自己的一张置顶专题卡（MajorRelease.tsx 的 CARDS）与英文文案（major-release.ts
+// 的 cards）：漏了键时页面不报错，只会静默回落到 2.0 卡或让 /en 显示中文，部署后才被发现。
+test("every major entry has a dedicated card and English copy", () => {
+  const { releases } = read();
+  const major = releases.filter((r) => r.major);
+  assert.ok(major.length > 0, "至少一条重大更新");
+  const cardSource = readFileSync(new URL("../apps/web/app/features/changelog/MajorRelease.tsx", import.meta.url), "utf8");
+  const englishCopy = readFileSync(new URL("../apps/web/app/lib/i18n/pages/major-release.ts", import.meta.url), "utf8");
+  for (const r of major) {
+    const key = `${r.date}T${r.time}`;
+    assert.ok(cardSource.includes(`"${key}"`), `MajorRelease.tsx 缺 ${key} 的置顶专题卡`);
+    assert.ok(englishCopy.includes(`"${key}"`), `major-release.ts 缺 ${key} 的英文文案`);
   }
 });

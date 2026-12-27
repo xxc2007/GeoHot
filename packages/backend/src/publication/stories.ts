@@ -389,6 +389,7 @@ export interface StoryArchivePage {
 }
 
 const ARCHIVE_TTL_MS = 5 * 60_000;
+const ARCHIVE_STALE_MS = 60 * 60_000; // expired for up to an hour: serve it while refreshing
 const archiveCache = new Map<string, { at: number; data: StoryArchivePage }>();
 const archivePending = new Map<string, Promise<StoryArchivePage>>();
 
@@ -405,8 +406,15 @@ export async function listStoryArchive(opts: { page?: number; pageSize?: number;
   const now = Date.now();
   const hit = archiveCache.get(key);
   if (hit && now - hit.at < ARCHIVE_TTL_MS) return hit.data;
+  // A refresh over the whole archive can take seconds on a cold database (measured 2026-12-27: 4.4 s
+  // for /en). Expired entries are still good enough to read: hand the last answer back and rebuild
+  // behind the request instead of making the reader (and SSR's 3.5 s budget) wait for it.
+  const stale = hit && now - hit.at < ARCHIVE_STALE_MS ? hit.data : null;
   const pending = archivePending.get(key);
-  if (pending) return pending;
+  if (pending) {
+    if (stale) { void pending.catch(() => {}); return stale; }
+    return pending;
+  }
 
   const load = (async (): Promise<StoryArchivePage> => {
     const readAt = new Date();
@@ -420,25 +428,29 @@ export async function listStoryArchive(opts: { page?: number; pageSize?: number;
     const exists = sql`EXISTS (
       SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
       WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate})`;
-    const [countRow] = await sql<{ total: number }[]>`
-      SELECT count(*)::int AS total FROM stories s
-      WHERE s.merged_into IS NULL AND s.latest_at IS NOT NULL AND ${titleGate} AND ${exists}`;
-    const total = Number(countRow?.total ?? 0);
-    const pageCount = Math.max(1, Math.ceil(total / pageSize));
     const offset = (page - 1) * pageSize;
-    const rows = total === 0 ? [] : await sql<{
-      public_id: string; title: string; title_en: string | null; summary: string | null; summary_en: string | null;
-      latest_at: Date; first_report_at: Date | null; report_count: number; source_count: number;
-    }[]>`
-      SELECT s.public_id::text AS public_id, s.title, s.title_en, s.summary, s.summary_en, s.latest_at, s.first_report_at,
-        (SELECT count(*)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
-          WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate}) AS report_count,
-        (SELECT count(DISTINCT p.source_id)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
-          WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate}) AS source_count
-      FROM stories s
-      WHERE s.merged_into IS NULL AND s.latest_at IS NOT NULL AND ${titleGate} AND ${exists}
-      ORDER BY s.latest_at DESC NULLS LAST, s.id DESC
-      LIMIT ${pageSize} OFFSET ${offset}`;
+    // Count and page are independent reads over the same gate: run them together so a cold lookup
+    // waits for the slower one instead of their sum.
+    const [countResult, rows] = await Promise.all([
+      sql<{ total: number }[]>`
+        SELECT count(*)::int AS total FROM stories s
+        WHERE s.merged_into IS NULL AND s.latest_at IS NOT NULL AND ${titleGate} AND ${exists}`,
+      sql<{
+        public_id: string; title: string; title_en: string | null; summary: string | null; summary_en: string | null;
+        latest_at: Date; first_report_at: Date | null; report_count: number; source_count: number;
+      }[]>`
+        SELECT s.public_id::text AS public_id, s.title, s.title_en, s.summary, s.summary_en, s.latest_at, s.first_report_at,
+          (SELECT count(*)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+            WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate}) AS report_count,
+          (SELECT count(DISTINCT p.source_id)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+            WHERE f.story_id = s.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND ${memberGate}) AS source_count
+        FROM stories s
+        WHERE s.merged_into IS NULL AND s.latest_at IS NOT NULL AND ${titleGate} AND ${exists}
+        ORDER BY s.latest_at DESC NULLS LAST, s.id DESC
+        LIMIT ${pageSize} OFFSET ${offset}`,
+    ]);
+    const total = Number(countResult[0]?.total ?? 0);
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
     const nowMs = Date.now();
     const data: StoryArchivePage = {
       page, pageSize, pageCount, total, lang,
@@ -465,5 +477,17 @@ export async function listStoryArchive(opts: { page?: number; pageSize?: number;
     return data;
   })();
   archivePending.set(key, load);
-  try { return await load; } finally { archivePending.delete(key); }
+  if (stale) {
+    void load
+      .catch((error) => {
+        console.log(JSON.stringify({ level: "warn", msg: "stories archive refresh failed; serving stale", lang, page, error: String(error) }));
+      })
+      .finally(() => {
+        if (archivePending.get(key) === load) archivePending.delete(key);
+      });
+    return stale;
+  }
+  try { return await load; } finally {
+    if (archivePending.get(key) === load) archivePending.delete(key);
+  }
 }

@@ -461,15 +461,16 @@ if command -v curl >/dev/null 2>&1; then
   for api in "/api/site/timeline?limit=12" "/api/site/pool?channel=all" \
              "/api/site/timeline?limit=12&lang=en" "/api/site/pool?channel=all&lang=en" \
              "/api/site/hot?lang=en" "/api/site/topics?lang=en" \
-             "/llms.txt" "/sitemap.xml"; do
-    read -r code secs <<<"$(curl -s -o /dev/null -m 30 -w '%{http_code} %{time_total}' \
+             "/api/site/stories-archive?page=1" "/api/site/stories-archive?page=1&lang=en" \
+             "/llms.txt" "/sitemap.xml" "/en/sitemap.xml"; do
+    read -r code secs <<<"$(curl -s -o /dev/null -m 45 -w '%{http_code} %{time_total}' \
       "http://127.0.0.1:${API_PORT:-3001}${api}" || echo "000 0")"
     echo "  api ${api%%\?*} ${code}/${secs}s"
     sleep 1
   done
   # `/en` 有自己的一整套 `lang=en` 缓存桶：只热中文时，重启后的第一个英文读者会替这一桶付
   # 冷读（2026-11-23 验收：/geohot/en/、/geohot/en/topics 首访各 503 一次，重试即 200）。
-  for path in "/" "/all" "/daily" "/topics" "/en" "/en/all" "/en/topics" "/en/hot" "/en/daily"; do
+  for path in "/" "/all" "/daily" "/topics" "/stories" "/en" "/en/all" "/en/topics" "/en/hot" "/en/daily" "/en/stories"; do
     line="$path"
     for round in 1 2; do
       read -r code secs <<<"$(curl -s -o /dev/null -m 25 -w '%{http_code} %{time_total}' \

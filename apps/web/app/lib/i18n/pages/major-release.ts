@@ -19,6 +19,20 @@ const en: { chrome: { kicker: (version: string) => string; pinned: string }; car
     pinned: "Pinned",
   },
   cards: {
+    "2026-12-27T14:50": {
+      title: "Agents and search engines can read GEOHOT",
+      lead: [
+        "9.0 gave the site two languages; this release hands the same public content to agents and search engines: a Markdown answer entrance, the story archive, sitemap shards and structured data. It follows the open-source AIHOT engine (MIT) and ports only what fits a geography vertical.",
+        "What is not done is stated plainly: the root-domain robots file is still managed by Cloudflare and needs a dashboard change before the proposed file applies; agent answers for trending, stories and reports stay Chinese for now, and the English RSS feeds carry only strictly English-ready items.",
+      ],
+      sections: [
+        { title: "Agents read Markdown directly", body: "Eleven /api/v1/agent endpoints cover picks, search, trending, stories, daily, weekly and monthly briefs, with ETag, answer hints and an untrusted-material fence; guide, latest and search accept lang=en, and OpenAPI and llms.txt list them all." },
+        { title: "The story archive counts down from the latest development", body: "/stories and /en/stories show 30 per page with report count, source count and status; the Chinese archive lists Chinese story titles, the English archive only English-ready stories with an English title; the trending header links to the archive." },
+        { title: "Sitemaps split into shards and a news feed", body: "/sitemap.xml is an index: pages, topics, stories, reports, monthly items and news.xml each get a shard; topic pagination no longer takes crawl budget; /en/sitemap.xml, /en/llms.txt and the English RSS feeds are new." },
+        { title: "Structured data and a lighter first screen", body: "Home, item, story, trending, topic and archive pages output Organization, WebSite, Dataset, ItemList, NewsArticle and CollectionPage JSON-LD; SSR drops duplicate modulepreloads; item pages add Copy summary, and robots groups search, AI retrieval, AI training and commercial SEO." },
+      ],
+      links: [["Integrate your agent", "/agent"], ["Read the story archive", "/stories"], ["Read the changelog", "/changelog"]],
+    },
     "2026-11-22T18:05": {
       title: "The English interface is live — the site now switches between Chinese and English",
       lead: [
