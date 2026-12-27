@@ -99,6 +99,9 @@ export function AccountDialog() {
   const c = copySet[locale];
   const open = view.panelOpen;
   const [step, setStep] = useState<Step>("email");
+  // True only right after a code was accepted: shows the green full-screen success page instead of the
+  // account management panel. "Continue reading" closes it; "Account & sync" switches to the panel.
+  const [justVerified, setJustVerified] = useState(false);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,6 +118,9 @@ export function AccountDialog() {
   const codeRef = useRef<HTMLInputElement>(null);
   const confirmCodeRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const successContinueRef = useRef<HTMLButtonElement>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
 
   const resetForm = () => {
     setStep("email");
@@ -127,6 +133,7 @@ export function AccountDialog() {
     setConfirmSent(false);
     setConfirmCode("");
     setConfirmCooldown(0);
+    setJustVerified(false);
   };
 
   useEffect(() => {
@@ -187,6 +194,11 @@ export function AccountDialog() {
     return focusWhenReady(() => confirmCodeRef.current);
   }, [open, confirmSent]);
 
+  useEffect(() => {
+    if (!open || !justVerified) return;
+    return focusWhenReady(() => successContinueRef.current ?? closeRef.current);
+  }, [open, justVerified]);
+
   const sendCode = async (target: string, resend: boolean) => {
     setBusy(true);
     setError(null);
@@ -226,6 +238,9 @@ export function AccountDialog() {
       setStep("email");
       setCode("");
       setCooldown(0);
+      // Only if the reader is still looking at the dialog; closing it mid-request should not pop the
+      // success page on the next open.
+      if (openRef.current) setJustVerified(true);
     } catch (err) {
       setError(errorText(err, c));
     } finally {
@@ -466,19 +481,102 @@ export function AccountDialog() {
     );
   }
 
+  // The instant after a verification code is accepted: a green full-screen success page, not the
+  // management panel. Reopening the account entry later (or tapping "Account & sync" below) shows the panel.
+  const showSuccess = open && view.ready && view.signedIn && justVerified;
+  const syncSummary = view.status === "syncing" ? c.successSyncing
+    : view.status === "idle" && !view.pending && view.syncedAt ? c.successSynced
+    : c.successSyncPending;
+
+  const successView = (
+    <div className="relative flex h-full w-full flex-col overflow-y-auto bg-[linear-gradient(160deg,#1f7a58_0%,#2f8a62_48%,#176b75_100%)] text-white">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 size-[340px] rounded-full bg-white/10 blur-2xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -left-20 size-[300px] rounded-full bg-[#bff0d4]/15 blur-2xl" />
+      <div className="relative flex items-center justify-between px-5 pb-2 pt-[max(16px,env(safe-area-inset-top))] sm:px-8 sm:pt-6">
+        <div className="flex items-center gap-2.5">
+          <span className="size-2.5 rounded-full bg-[#bff0d4]" aria-hidden="true" />
+          <span className="text-[15px] font-bold tracking-wide">GEOHOT</span>
+        </div>
+        <button
+          ref={closeRef}
+          type="button"
+          aria-label={c.successCloseAria}
+          onClick={closeAccountPanel}
+          className="grid size-9 place-items-center rounded-full bg-white/15 text-white/90 transition-colors hover:bg-white/25 hover:text-white"
+        >
+          <IconClose size={17} />
+        </button>
+      </div>
+      <div className="relative flex flex-1 flex-col items-center justify-center px-6 py-10 text-center sm:px-10">
+        <div className="anim-pop-in grid size-24 place-items-center rounded-full bg-white text-[#1f7a58] shadow-[0_18px_40px_rgba(0,0,0,0.18)] sm:size-28">
+          <svg viewBox="0 0 52 52" className="size-12 sm:size-14" fill="none" aria-hidden="true">
+            <path d="M14 27.5 22.5 36 38.5 18" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" pathLength={1} className="anim-draw" />
+          </svg>
+        </div>
+        <p className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[12px] font-medium tracking-wide text-white/90">
+          <span className="size-1.5 rounded-full bg-[#bff0d4]" aria-hidden="true" /> {syncSummary}
+        </p>
+        <h2 id="account-success-title" className="mt-4 text-[28px] font-bold leading-tight sm:text-[34px]">{c.successTitle}</h2>
+        <p className="mt-3 max-w-[430px] text-[14px] leading-relaxed text-white/85 sm:text-[15px]">{c.successLead}</p>
+        <div className="mt-6 flex max-w-full items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-[13.5px] font-medium text-white sm:text-[14px]">
+          <IconUsers size={16} className="shrink-0 text-white/85" />
+          <span className="truncate">{view.email}</span>
+        </div>
+        <div className="mt-8 flex w-full max-w-[360px] flex-col gap-2.5 sm:mt-10">
+          <button
+            ref={successContinueRef}
+            type="button"
+            onClick={closeAccountPanel}
+            className="inline-flex h-12 w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#1c6a52] shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition-[background-color,transform] hover:bg-[#f2fbf6] active:scale-[0.99]"
+          >
+            {c.successContinue}
+          </button>
+          <button
+            type="button"
+            onClick={() => setJustVerified(false)}
+            className="inline-flex h-12 w-full items-center justify-center gap-1.5 rounded-full border border-white/45 bg-white/10 text-[14.5px] font-medium text-white transition-colors hover:bg-white/20"
+          >
+            <IconUsers size={16} /> {c.successManage}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={180}>
-      <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
-        <button type="button" aria-label={c.closeAria} tabIndex={-1} className="absolute inset-0 bg-[rgba(8,14,15,0.5)] backdrop-blur-[2px]" onClick={closeAccountPanel} />
-        <div
-          ref={dialogRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="account-dialog-title"
-          className="anim-sheet-in relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet border border-line bg-surface p-5 text-left shadow-[0_-12px_40px_rgba(0,0,0,0.18)] sm:mx-4 sm:max-w-[420px] sm:rounded-sheet sm:shadow-[0_12px_40px_rgba(0,0,0,0.18)]"
-        >
-          {body}
-        </div>
+      <div
+        className={
+          showSuccess
+            ? "fixed inset-0 z-[70] overflow-hidden"
+            : "fixed inset-0 z-[70] flex items-end justify-center sm:items-center"
+        }
+      >
+        {showSuccess ? (
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-success-title"
+            data-account-success="true"
+            className="account-success anim-fade-in h-full w-full"
+          >
+            {successView}
+          </div>
+        ) : (
+          <>
+            <button type="button" aria-label={c.closeAria} tabIndex={-1} className="absolute inset-0 bg-[rgba(8,14,15,0.5)] backdrop-blur-[2px]" onClick={closeAccountPanel} />
+            <div
+              ref={dialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="account-dialog-title"
+              className="anim-sheet-in relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet border border-line bg-surface p-5 text-left shadow-[0_-12px_40px_rgba(0,0,0,0.18)] sm:mx-4 sm:max-w-[420px] sm:rounded-sheet sm:shadow-[0_12px_40px_rgba(0,0,0,0.18)]"
+            >
+              {body}
+            </div>
+          </>
+        )}
       </div>
     </Presence>
   );

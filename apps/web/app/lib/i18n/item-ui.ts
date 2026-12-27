@@ -29,6 +29,10 @@ const zh = {
     save: "保存图片",
     share: "分享",
     shareFailed: "分享没有成功，可以先「保存图片」再发给朋友。",
+    longBadge: "全文长图",
+    generating: "正在生成全文长图…",
+    scrollHint: "可在框内上下滑动预览全文",
+    retry: "重试",
   },
 
   /** 目录抽屉。`n` 是节数。 */
@@ -105,6 +109,10 @@ const en: typeof zh = {
     save: "Save image",
     share: "Share",
     shareFailed: "Sharing did not go through — save the image and send it to a friend instead.",
+    longBadge: "Full article",
+    generating: "Generating the full-length poster…",
+    scrollHint: "scroll inside the frame to preview the whole poster",
+    retry: "Try again",
   },
 
   toc: {

@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { beijingDate } from "@aihot/contracts/time";
 import { loadItemShare } from "@aihot/backend/publication/og";
+import { loadItemDetail, siteItemDetail } from "@aihot/backend/publication/detail";
 import { loadReport, type ReportKind } from "@aihot/backend/publication/reports";
 import { loadTopic } from "@aihot/backend/publication/topics";
 import { loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
@@ -12,6 +13,7 @@ import { FEATURES } from "@aihot/industry/features";
 import { config } from "@aihot/backend/config";
 import { ogEtag, renderOg, type OgCard } from "../og/render.ts";
 import { posterEtag, renderPoster, type Poster } from "../og/poster.ts";
+import { buildLongPosterData, longPosterEtag, renderLongPoster } from "../og/long-poster.ts";
 import { looseQuery } from "../http/respond.ts";
 
 const S = SITE.subject;
@@ -139,6 +141,24 @@ export function registerOg(app: FastifyInstance) {
     reply.header("ETag", tag).header("Cache-Control", EDITORIAL_IMAGE_CACHE).header("X-Accel-Expires", ARTICLE_IMAGE_ORIGIN_SECONDS);
     if (String(req.headers["if-none-match"] ?? "").split(",").some((t) => t.trim().replace(/^W\//, "") === tag)) return reply.code(304).send();
     return reply.type("image/png").send((await renderPoster(poster)).png);
+  });
+
+  // Full-article long poster: same 1080px width, height follows everything the detail page shows in this
+  // language (summary-only items carry no body, so nothing is invented). Cached by the hash of that data.
+  app.get("/og/long-posters/:file", async (req, reply) => {
+    const file = (req.params as { file: string }).file;
+    if (!file.endsWith(".png")) return notFound(reply);
+    const lang = langOf(req);
+    const loaded = await loadItemDetail(file.slice(0, -4), { lang, now: new Date() });
+    if (loaded.kind !== "found") return notFound(reply);
+    const item = siteItemDetail(loaded.detail, false, lang);
+    const data = buildLongPosterData(item, lang);
+    const tag = `"poster-${longPosterEtag(data)}"`;
+    reply.header("ETag", tag).header("Cache-Control", EDITORIAL_IMAGE_CACHE).header("X-Accel-Expires", ARTICLE_IMAGE_ORIGIN_SECONDS);
+    if (String(req.headers["if-none-match"] ?? "").split(",").some((t) => t.trim().replace(/^W\//, "") === tag)) return reply.code(304).send();
+    const out = await renderLongPoster(data);
+    reply.header("X-Poster-Width", String(out.width)).header("X-Poster-Height", String(out.height)).header("X-Poster-Complete", out.complete ? "1" : "0");
+    return reply.type("image/png").send(out.png);
   });
 
   app.get("/og/reports/:kind/:file", async (req, reply) => {

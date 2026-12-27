@@ -1,6 +1,31 @@
 {
-  "latestVersion": "2026-12-27T19:30",
+  "latestVersion": "2026-12-27T21:45",
   "releases": [
+    {
+      "date": "2026-12-27",
+      "time": "21:45",
+      "major": false,
+      "kind": "优化",
+      "title": "登录成功页与全文长图海报",
+      "body": [
+        "验证码登录成功后先看到绿色成功页：显示账号与同步状态，可继续浏览或进入账号与同步；管理面板之后仍可从侧栏和更多页打开。",
+        "分享海报改为全文长图：标题、来源、AI 导读、推荐理由、正文、图片、二维码与品牌都收进一张图，可在弹窗内上下滑动预览并保存。",
+        "长图按详情页实际内容生成：仅摘要来源只展示摘要并注明看原文；超长正文到高度上限时写明已展示字数，并提示扫码阅读剩余内容。"
+      ],
+      "en": {
+        "title": "Sign-in success page and full-article long poster",
+        "body": [
+          "After the email code is accepted, a green sign-in success page shows the account and sync state, with Continue reading and Account & sync; the management panel stays reachable from the sidebar and More page afterwards.",
+          "The share poster is now a full-article long image: title, source and time, AI digest, reason, the body's headings, lists, quotes, code, tables and images, media, topics and tags, QR code and brand all in one image, previewed by scrolling inside the sheet and saved as a single PNG.",
+          "The poster follows what the article page actually shows; summary-only sources show only the summary with a note to read the original, and very long articles that reach the height cap state how many characters are shown and how to scan for the rest."
+        ]
+      },
+      "tags": [
+        "account",
+        "poster",
+        "web"
+      ]
+    },
     {
       "date": "2026-12-27",
       "time": "19:30",
