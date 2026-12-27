@@ -10,7 +10,9 @@ import { localeAppPath, localeFromPath, useLocale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/more";
 import { ThemeSwitch } from "../components/shell/ThemeSwitch";
 import { LangSwitch } from "../components/shell/LangSwitch";
-import { IconBookmark, IconChart, IconChevronRight, IconGitHub, IconGlobe, IconGrid, IconHeart, IconHistory, IconMessage, IconMoon, IconPlug } from "../components/icons";
+import { IconBookmark, IconChart, IconChevronRight, IconGitHub, IconGlobe, IconGrid, IconHeart, IconHistory, IconMessage, IconMoon, IconPlug, IconUsers } from "../components/icons";
+import { openAccountPanel, useAccount } from "../lib/account.ts";
+import { copy as accountCopy } from "../lib/i18n/account.ts";
 
 /** Shared caches may keep this page for five minutes. */
 export function headers() {
@@ -72,6 +74,8 @@ export default function MorePage() {
   const c = copy[locale];
   const root = useRouteLoaderData<typeof rootLoader>("root");
   const changelogDot = useChangelogDot(root?.changelogVersion ?? null);
+  const account = useAccount();
+  const accountC = accountCopy[locale];
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-8">
       <h1 className="pb-4 pt-5 text-[22px] font-bold text-ink lg:pt-1">{c.title}</h1>
@@ -99,6 +103,28 @@ export default function MorePage() {
             })}
             {g.key === "prefs" && (
               <>
+                <li>
+                  <button
+                    type="button"
+                    onClick={openAccountPanel}
+                    className="flex min-h-[50px] w-full items-center gap-3 px-4 py-2 text-left text-[15px] font-medium text-ink transition-colors active:bg-bg-sunk lg:hover:bg-bg-sunk"
+                  >
+                    <span className="text-ink-3"><IconUsers size={18} /></span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span>{c.rows.account}</span>
+                      <span className="truncate text-[12px] font-normal text-ink-4">
+                        {account.signedIn ? `${account.email ?? ""}${account.pending ? ` · ${accountC.entryPendingSub}` : ""}` : accountC.entrySignedOutSub}
+                      </span>
+                    </span>
+                    {account.signedIn && (
+                      <span
+                        className={`size-1.5 shrink-0 rounded-full ${account.pending || account.status === "offline" || account.status === "error" ? "bg-amber" : "bg-ok"}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <IconChevronRight size={16} className="text-ink-4" />
+                  </button>
+                </li>
                 <li className="flex h-[58px] items-center gap-3 px-4 text-[15px] font-medium text-ink">
                   <span className="text-ink-3">
                     <IconMoon size={18} />

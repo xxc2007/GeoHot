@@ -9,6 +9,7 @@ import { SIDEBAR, navIsActive, navLabel, type NavItem } from "./nav";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { LangSwitch } from "./LangSwitch";
 import { IconGitHub } from "../icons";
+import { AccountSidebarButton } from "./Account";
 
 /** True while the changelog has an entry newer than the one this reader last opened. */
 export function useChangelogDot(latestVersion: string | null): boolean {
@@ -83,6 +84,7 @@ export function Sidebar({ changelogVersion }: { changelogVersion: string | null 
         })}
       </nav>
       <div className="mt-2 space-y-2.5 px-1 pt-1">
+        <AccountSidebarButton />
         {SITE.repoUrl && (
           <a
             href={SITE.repoUrl}

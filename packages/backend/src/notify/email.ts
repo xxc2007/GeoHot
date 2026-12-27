@@ -29,6 +29,8 @@ export interface MailAttachment {
 }
 export interface MailInput {
   from: string;
+  /** Display name of the sender; defaults to the feedback mailbox name used since 2026-10. */
+  fromName?: string;
   to: string;
   subject: string;
   /** Plain UTF-8 body; sent base64-encoded as text/plain. */
@@ -54,7 +56,7 @@ function createStableId(seed: string): string {
 export function buildFeedbackMail(input: MailInput): string {
   const boundary = "geohot-" + createStableId(input.subject + "\u0000" + input.text);
   const head = [
-    `From: =?UTF-8?B?${Buffer.from("GEOHOT 反馈", "utf8").toString("base64")}?= <${input.from}>`,
+    `From: =?UTF-8?B?${Buffer.from(input.fromName ?? "GEOHOT 反馈", "utf8").toString("base64")}?= <${input.from}>`,
     `To: <${input.to}>`,
     ...(input.replyTo ? [`Reply-To: <${input.replyTo}>`] : []),
     `Subject: ${encodedWord(input.subject.replace(/[\r\n]+/g, " "))}`,

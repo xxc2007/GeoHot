@@ -10,6 +10,7 @@ import { registerSite } from "./routes/site.ts";
 import { registerLeaderboard } from "./routes/leaderboard.ts";
 import { registerOg } from "./routes/og.ts";
 import { registerAdminAuth } from "./routes/admin-auth.ts";
+import { registerAccount } from "./routes/account.ts";
 import { registerAdmin } from "./routes/admin.ts";
 import { registerServerConsole } from "./routes/server-console.ts";
 import { registerIngest } from "./routes/ingest.ts";
@@ -136,6 +137,7 @@ await app.register(rateLimit, {
   if (FEATURES.leaderboard) registerLeaderboard(app);
   registerOg(app);
   registerAdminAuth(app);
+  registerAccount(app);
   registerAdmin(app);
   await registerServerConsole(app);
 
