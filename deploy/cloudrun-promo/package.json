@@ -1,0 +1,9 @@
+{
+  "name": "geohot-promo-cloudrun",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-assets": "node prepare.mjs",
+    "start": "node server.mjs"
+  }
+}
