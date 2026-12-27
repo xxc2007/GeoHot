@@ -63,5 +63,5 @@
 
 ## 版式守卫
 
-- 模板版本是缓存键的一部分，改版必须 bump：`OG_TEMPLATE_VERSION`（og-2026-12-27.4）、`POSTER_TEMPLATE_VERSION`（poster-2026-12-27.2）、`LONG_POSTER_TEMPLATE_VERSION`（long-poster-2026-12-28.4）。
+- 模板版本是缓存键的一部分，改版必须 bump：`SHARE_CARD_VERSION`（industry/site.ts，og-2026-12-27.4，API 的 `OG_TEMPLATE_VERSION` 与网页 og:image 的 `?v=` 共用它）、`POSTER_TEMPLATE_VERSION`（poster-2026-12-27.2）、`LONG_POSTER_TEMPLATE_VERSION`（long-poster-2026-12-28.4）。
 - 测试：`tests/og-card-design.test.ts`（视觉宽度截断、标题分档、色带配色、真实渲染 1200×630 PNG 与 ETag 变化）；`tests/long-poster.test.ts`、`tests/long-poster-route.test.ts`；`tests/og-capacity.test.ts`、`tests/og-cache.test.ts`、`tests/media-performance.test.ts` 做回归。

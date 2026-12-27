@@ -1,7 +1,7 @@
 // Page metadata from one place: title template, canonical address, OG images, robots, hreflang. The
 // site's name and wording come from the industry pack (industry/site.ts); its address from SITE_URL.
 import type { MetaDescriptor } from "react-router";
-import { SITE, SITE_EN } from "@aihot/industry/site";
+import { SITE, SITE_EN, SHARE_CARD_VERSION } from "@aihot/industry/site";
 import { basePath } from "./public-path";
 import { EN_OG_LOCALE, localeAppPath, type Locale } from "./i18n";
 
@@ -106,9 +106,13 @@ export function pageMeta(input: PageMetaInput): MetaDescriptor[] {
   // (`https://host/geohot` on prefix deployments), so adding `basePath` here would double it.
   const path = localeAppPath(input.path, locale);
   const url = `${base}${path}`;
-  const image = input.image
-    ? `${input.image.startsWith("http") ? input.image : `${base}${input.image}`}${locale === "en" ? (input.image.includes("?") ? "&lang=en" : "?lang=en") : ""}`
-    : `${base}/og/site.png`;
+  // Share cards carry a template-version query so a redesign immediately gets a new CDN cache key
+  // instead of waiting out the static card's seven-day s-maxage on the old URL.
+  const rawImage = input.image ?? "/og/site.png";
+  const versionedImage = rawImage.startsWith("/og/")
+    ? `${rawImage}${rawImage.includes("?") ? "&" : "?"}v=${SHARE_CARD_VERSION}`
+    : rawImage;
+  const image = `${versionedImage.startsWith("http") ? versionedImage : `${base}${versionedImage}`}${locale === "en" ? (versionedImage.includes("?") ? "&lang=en" : "?lang=en") : ""}`;
   const tags: MetaDescriptor[] = [
     { title },
     { name: "description", content: description },

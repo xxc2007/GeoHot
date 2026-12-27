@@ -15,6 +15,7 @@ import {
   OG_TEMPLATE_VERSION,
 } from "../apps/api/src/og/render.ts";
 import { headerTitlePlan } from "../apps/api/src/og/long-poster.ts";
+import { SHARE_CARD_VERSION } from "@aihot/industry/site";
 
 test("clampToBox budgets visual width (not raw characters), ends with one ellipsis and never splits an English word", () => {
   const zh = "日本、韩国和欧盟对美国通过的《出口管制现代化法》（Export Controls Modernization Act of 2026）表达关切，认为该法案可能削弱各自政策自主权、扰乱全球半导体供应链并冲击本国芯片产业。";
@@ -65,6 +66,7 @@ test("band colours stay in the editorial palette and CJK detection is reliable",
 });
 
 test("editorial OG cards render 1200×630 PNGs; content changes bust the ETag", async () => {
+  assert.equal(OG_TEMPLATE_VERSION, SHARE_CARD_VERSION);
   assert.ok(OG_TEMPLATE_VERSION.startsWith("og-2026-12-27"));
   const card = {
     kicker: "自然地理",
