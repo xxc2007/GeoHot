@@ -44,6 +44,16 @@ else
     "/geohot/hot"
     "/geohot/daily"
     "/geohot/topics"
+    # 英文页的数据走 `lang=en` 的独立缓存桶（时间线、收录池、热点、主题计数各有一份），
+    # 只热中文等于让每一个 /en 首访去替这一桶付冷读。2026-11-23 验收实测 /geohot/en/ 与
+    # /geohot/en/topics 首访各 503 一次、重试即 200，就是这一桶从没被预热过。
+    "/geohot/en/"
+    "/geohot/en/topics"
+    "/geohot/en/hot"
+    # Discovery endpoints are part of the reader surface: sitemap.xml is ~2 MB and llms.txt reads
+    # report availability, so both must have a warm cache before a crawler arrives.
+    "/geohot/sitemap.xml"
+    "/geohot/llms.txt"
   )
 fi
 

@@ -456,13 +456,20 @@ if command -v curl >/dev/null 2>&1; then
   # 读者面的重活先自己扛一遍：timeline 在冷缓存下能跑到 8 秒，落到第一个读者头上
   # 就是一次 503（2026-11-07 实测 PublicReadBusyError ms=8655）。这里直接打接口，
   # 让 PostgreSQL 的缓存和应用的分钟桶缓存先热起来。
-  for api in "/api/site/timeline?limit=20" "/api/site/pool?channel=all"; do
+  # 首页的 loader 取 `limit=12`（`apps/web/app/routes/home.tsx`），这里跟着它预热；
+  # `limit` 在时间线的缓存键里，20 与 12 是两份不同的桶。
+  for api in "/api/site/timeline?limit=12" "/api/site/pool?channel=all" \
+             "/api/site/timeline?limit=12&lang=en" "/api/site/pool?channel=all&lang=en" \
+             "/api/site/hot?lang=en" "/api/site/topics?lang=en" \
+             "/llms.txt" "/sitemap.xml"; do
     read -r code secs <<<"$(curl -s -o /dev/null -m 30 -w '%{http_code} %{time_total}' \
       "http://127.0.0.1:${API_PORT:-3001}${api}" || echo "000 0")"
     echo "  api ${api%%\?*} ${code}/${secs}s"
     sleep 1
   done
-  for path in "/" "/all" "/daily" "/topics"; do
+  # `/en` 有自己的一整套 `lang=en` 缓存桶：只热中文时，重启后的第一个英文读者会替这一桶付
+  # 冷读（2026-11-23 验收：/geohot/en/、/geohot/en/topics 首访各 503 一次，重试即 200）。
+  for path in "/" "/all" "/daily" "/topics" "/en" "/en/all" "/en/topics" "/en/hot" "/en/daily"; do
     line="$path"
     for round in 1 2; do
       read -r code secs <<<"$(curl -s -o /dev/null -m 25 -w '%{http_code} %{time_total}' \
@@ -478,7 +485,7 @@ if command -v curl >/dev/null 2>&1; then
   # 所以再等一轮，用第三下证明页面真的热了，而不是证明它会返回。
   sleep "${GEOHOT_WARMUP_SETTLE_SEC:-20}"
   line="(settled)"
-  for path in "/" "/all"; do
+  for path in "/" "/all" "/en" "/en/topics"; do
     read -r code secs <<<"$(curl -s -o /dev/null -m 25 -w '%{http_code} %{time_total}' \
       "http://127.0.0.1:${WEB_PORT:-3000}${BASE_PATH:-}${path}" || echo "000 0")"
     line="$line ${path}=${code}/${secs}s"

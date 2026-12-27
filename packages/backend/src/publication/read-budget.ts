@@ -137,7 +137,7 @@ const healthGate = new CapacityGate(1, 0);
  * This version does NOT race an orphaned promise:
  *  - The gate (1, 0) rejects a second concurrent probe with CapacityExceeded immediately,
  *    so probes never enqueue behind each other.
- *  - The gate's 2.5 s deadline releases the probe slot even if the SELECT 1 promise never
+ *  - The gate's 4 s deadline releases the probe slot even if the SELECT 1 promise never
  *    settles; the late query rejection is swallowed so it cannot become an unhandled
  *    rejection. (We deliberately do not call the driver's query.cancel(): postgres.js
  *    3.4.9 discards that cancel control-socket promise, which turns a peer reset into a
@@ -155,7 +155,7 @@ export async function dbHealthProbe(): Promise<{ reason: "ok" }> {
         () => resolve(),
         (error: unknown) => reject(error),
       );
-    }), { timeoutMs: 2_500 });
+    }), { timeoutMs: 4_000 });
     return { reason: "ok" };
   } catch (error) {
     throw new HealthProbeError(classifyProbeError(error), "db probe failed", error);

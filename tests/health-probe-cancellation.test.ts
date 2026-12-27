@@ -23,7 +23,7 @@ test("探针用独立 (1,0) 闸，与读者聚合闸隔离", () => {
 
 test("探针受闸截止时间约束，迟到拒绝被兜底，不把查询晾成 unhandled", () => {
   assert.match(readBudget, /const query = sql`SELECT 1`/);
-  assert.match(readBudget, /timeoutMs: 2_500/, "探针有独立的墙钟截止时间");
+  assert.match(readBudget, /timeoutMs: 4_000/, "探针有独立的墙钟截止时间");
   assert.match(readBudget, /void query\.catch\(/, "迟到的查询拒绝必须被兜底观察");
   // 探针查询本身不得被孤儿 race 包住；读者层的 race 只允许与 abortPromise 配对。
   assert.doesNotMatch(readBudget, /Promise\.race\(\[\s*sql`SELECT 1`/, "探针查询不得被孤儿 race 包住");

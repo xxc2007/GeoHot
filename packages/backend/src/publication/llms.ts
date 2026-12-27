@@ -6,6 +6,7 @@ import { siteUrl } from "./links.ts";
 import { sql } from "../db.ts";
 import { MCP_TOOLS } from "@aihot/contracts/mcp";
 import { listReports, PERIOD_FEED_LIMIT } from "./reports.ts";
+import { cached } from "../lib/cache.ts";
 
 /** Discovery only needs to know whether a readable entry exists, not count its entire history. */
 export async function loadLlmsAvailability() {
@@ -24,6 +25,15 @@ export async function loadLlmsAvailability() {
     hasMonthly: monthly.length > 0,
     hasLeaderboard: row?.hasLeaderboard ?? false,
   };
+}
+
+// 2026-12-27: the three listReports() reads behind this endpoint can take >20 s on the small reader DB,
+// turning /llms.txt into a web-proxy 504. Availability changes at most once a day; keep it for 10 min and
+// serve the previous answer while refreshing, exactly like the sitemap cache does.
+const llmsAvailability = cached(loadLlmsAvailability, { freshMs: 10 * 60_000, maxStaleMs: 60 * 60_000 });
+
+export function cachedLlmsAvailability() {
+  return llmsAvailability.get();
 }
 
 export const PUBLIC_VERSIONS = {

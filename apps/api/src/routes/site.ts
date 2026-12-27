@@ -252,13 +252,13 @@ export function registerSite(app: FastifyInstance) {
       if (hit && Date.now() - hit.at <= TIMELINE_STALE_MS) {
         reply.header("Retry-After", "2");
         reply.header("x-aihot-stale", "1");
-        return sendJsonWithEtag(req, reply, hit.body, { etagPrefix: "tl-stale", cacheControl: "no-cache" });
+        return sendJsonWithEtag(req, reply, hit.body, { etagPrefix: "tl-stale", cacheControl: "public, max-age=15, s-maxage=30, stale-while-revalidate=300" });
       }
       const snapshot = await readPoolSnapshot<Awaited<ReturnType<typeof loadTimeline>>>(`tl:${staleKey}`);
       if (snapshot) {
         reply.header("Retry-After", "2");
         reply.header("x-aihot-stale", "snapshot");
-        return sendJsonWithEtag(req, reply, snapshot.body, { etagPrefix: "tl-snapshot", cacheControl: "no-cache" });
+        return sendJsonWithEtag(req, reply, snapshot.body, { etagPrefix: "tl-snapshot", cacheControl: "public, max-age=15, s-maxage=30, stale-while-revalidate=300" });
       }
       throw error;
     }
@@ -324,7 +324,7 @@ export function registerSite(app: FastifyInstance) {
       if (previous && Date.now() - previous.at <= POOL_STALE_MS) {
         reply.header("Retry-After", "2");
         reply.header("x-aihot-stale", "1");
-        return sendJsonWithEtag(req, reply, previous.body, { etagPrefix: "pool-stale", cacheControl: "no-cache" });
+        return sendJsonWithEtag(req, reply, previous.body, { etagPrefix: "pool-stale", cacheControl: "public, max-age=15, s-maxage=30, stale-while-revalidate=300" });
       }
       throw error;
     } finally {
