@@ -13,15 +13,13 @@ const zh = {
   titleAccount: "账号与同步",
   closeAria: "关闭",
 
-  // 验证码通过后的绿色登录成功页（不是账号管理面板；管理面板仍可从「账号与同步」进入）。
+  // 验证码通过后顶部居中的绿色成功提示条（不是全屏页、也不是账号管理面板；管理面板仍可进入）。
   successTitle: "登录成功",
-  successLead: "收藏、已读与外观偏好会同步到你登录的每台设备，换设备用同一邮箱登录即可取回。",
-  successContinue: "继续浏览",
   successManage: "账号与同步",
   successSynced: "已同步到云端",
   successSyncing: "正在同步到云端…",
   successSyncPending: "已登录，稍后会自动同步",
-  successCloseAria: "关闭登录成功页",
+  successCloseAria: "关闭登录成功提示",
   lead: "收藏、已读和偏好会同步到你登录的每台设备；不登录也照常能用。",
 
   emailLabel: "邮箱",
@@ -104,13 +102,11 @@ const en: typeof zh = {
   closeAria: "Close",
 
   successTitle: "You're signed in",
-  successLead: "Saved items, read history and appearance preferences now sync across every device you sign in on with this email.",
-  successContinue: "Continue reading",
   successManage: "Account & sync",
   successSynced: "Synced to the cloud",
   successSyncing: "Syncing to the cloud…",
   successSyncPending: "Signed in — sync will continue automatically",
-  successCloseAria: "Close sign-in success screen",
+  successCloseAria: "Dismiss sign-in success notice",
   lead: "Saved items, read history and preferences sync to every device you sign in on. Everything still works without signing in.",
 
   emailLabel: "Email",
