@@ -378,6 +378,9 @@ export function AccountDialog() {
           {view.status === "error" && view.error && <p role="alert" className="text-[12.5px] leading-relaxed text-hot">{problemText(view.error, c)}</p>}
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
+          <Link to={localeAppPath("/me", locale)} onClick={closeAccountPanel} className={buttonClass("primary", "sm")}>
+            {c.openSpace}
+          </Link>
           <button type="button" disabled={view.status === "syncing" || busy} onClick={() => { void syncNowForced(); }} className={buttonClass("secondary", "sm")}>
             {view.status === "syncing" ? c.syncingNow : c.syncNow}
           </button>

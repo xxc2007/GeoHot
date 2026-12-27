@@ -43,6 +43,7 @@ const GROUPS: Array<{ key: keyof (typeof copy)["zh"]["groups"]; rows: Row[] }> =
     key: "prefs",
     rows: [
       { to: "/starred", label: "starred", icon: <IconBookmark size={18} /> },
+      { to: "/me", label: "space", icon: <IconUsers size={18} /> },
     ],
   },
   {
