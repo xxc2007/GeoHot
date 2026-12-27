@@ -84,8 +84,9 @@
 
 邮件：
 
-- 复用现有 QQ 邮箱 SMTP 通道（`packages/backend/src/notify/email.ts` 的 `smtpTransport`，隐式 TLS，默认 `smtp.qq.com:465`），优先读取 `ACCOUNT_SMTP_USER/PASS/HOST/PORT`、`ACCOUNT_MAIL_FROM`，未配置时回退到 `FEEDBACK_SMTP_*`；`ACCOUNT_LOGIN_ENABLED=false` 可整体关闭。密钥只在服务器 `.env`，不进仓库/日志。发信串行（`CapacityGate(1,0)`），只给会成功处理的请求发信（非登录用途对不存在账号不发信但响应一致，避免枚举）。
-- 生产服务器 `.env` 已配置 `FEEDBACK_SMTP_HOST/PORT/USER/PASS` 与 `FEEDBACK_EMAIL_ENABLED=true`，因此上线即自动启用，无需用户补充凭据。若将来想与反馈邮箱分开，可另填 `ACCOUNT_SMTP_*`。
+- 可插拔事务邮件通道（2026-12-27 起）：`ACCOUNT_MAIL_PROVIDER=resend|brevo|mailgun|postmark` + `ACCOUNT_MAIL_FROM`（自有域名发件地址）+ 对应 API key（`RESEND_API_KEY` / `BREVO_API_KEY` / `MAILGUN_API_KEY` + `MAILGUN_DOMAIN` / `POSTMARK_SERVER_TOKEN`）；未显式指定时检测到 API key 自动选择对应服务商。HTTP 通道由 `packages/backend/src/accounts/mail.ts` 直接调用各服务商 API，From 为 `"GEOHOT" <ACCOUNT_MAIL_FROM>`。
+- 回退：QQ 邮箱 SMTP（`packages/backend/src/notify/email.ts` 的 `smtpTransport`，隐式 TLS，默认 `smtp.qq.com:465`），优先读取 `ACCOUNT_SMTP_USER/PASS/HOST/PORT`、`ACCOUNT_MAIL_FROM`，否则回退到 `FEEDBACK_SMTP_*`。QQ 中继只会签 `d=qq.com` 的 DKIM、SPF 也只对 qq.com 对齐，Gmail 会把免费邮箱发出的品牌验证码邮件归入垃圾箱（诊断与 DNS 见 `docs/mail-deliverability.md`）。
+- 邮件头（两条通道共同）：ASCII 显示名 `"GEOHOT"` 引号包裹（不再 base64，消除 FROM_EXCESS_BASE64）、唯一 `Message-ID`、单 `text/plain; charset=UTF-8` base64 正文（无附件时不套 multipart/mixed）、随机 multipart 边界（仅附件时）、`Auto-Submitted: auto-generated` 与 `X-Auto-Response-Suppress: All`。`ACCOUNT_LOGIN_ENABLED=false` 可整体关闭。密钥只在服务器 `.env`，不进仓库/日志。发信串行（`CapacityGate(1,0)`），只给会成功处理的请求发信（非登录用途对不存在账号不发信但响应一致，避免枚举）。
 
 ## 5. 合并策略（不丢数据）
 

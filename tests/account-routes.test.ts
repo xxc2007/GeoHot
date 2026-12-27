@@ -14,8 +14,11 @@ process.env.ACCOUNT_SMTP_PASS = "test-auth-code";
 const mailbox: string[] = [];
 const realSubmit = smtpTransport.submit;
 smtpTransport.submit = async (o: SmtpOptions) => {
-  const part = o.data.match(/Content-Type: text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]*?)\r\n--/m);
-  mailbox.push(part ? Buffer.from(part[1]!.replace(/\r\n/g, ""), "base64").toString("utf8") : "");
+  // Verification mail is a single base64 text/plain part (no multipart wrapper).
+  const split = o.data.indexOf("\r\n\r\n");
+  const body = split >= 0 ? o.data.slice(split + 4) : "";
+  const text = o.data.includes("Content-Transfer-Encoding: base64") ? Buffer.from(body.replace(/\r\n/g, ""), "base64").toString("utf8") : body;
+  mailbox.push(text);
 };
 
 const app = await buildApp();

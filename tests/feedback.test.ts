@@ -38,8 +38,13 @@ smtpTransport.submit = (o: SmtpOptions) => {
     const encoded = o.data.match(/^Subject: =\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/m);
     const subject = encoded ? Buffer.from(encoded[1]!, "base64").toString("utf8")
       : (o.data.match(/^Subject: (.*)$/m)?.[1] ?? "");
-    const textPart = o.data.match(/Content-Type: text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]*?)\r\n--/m);
-    const text = textPart ? Buffer.from(textPart[1]!.replace(/\r\n/g, ""), "base64").toString("utf8") : "";
+    // 无附件时正文是单个 text/plain base64 部件；带截图时在 multipart/mixed 的第一个部件里。
+    const split = o.data.indexOf("\r\n\r\n");
+    const body = split >= 0 ? o.data.slice(split + 4) : "";
+    const part = body.startsWith("--")
+      ? body.match(/Content-Type: text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]*?)\r\n--/m)?.[1] ?? ""
+      : body;
+    const text = Buffer.from(part.replace(/\r\n/g, ""), "base64").toString("utf8");
     mailbox.sent.push({ to: o.to, subject, text, data: o.data });
     return Promise.resolve();
   }
