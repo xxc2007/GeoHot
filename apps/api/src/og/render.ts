@@ -14,11 +14,11 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import satori from "satori";
 import sharp from "sharp";
-import { SITE } from "@aihot/industry/site";
+import { SITE, SHARE_CARD_VERSION } from "@aihot/industry/site";
 import { config, REPO_ROOT } from "@aihot/backend/config";
 import { ogRenderCapacity } from "./capacity.ts";
 
-export const OG_TEMPLATE_VERSION = "og-2026-12-27.4";
+export const OG_TEMPLATE_VERSION = SHARE_CARD_VERSION;
 const WIDTH = 1200;
 const HEIGHT = 630;
 /** Right-hand brand band, flush to the canvas edge; decorative/marker content only. */

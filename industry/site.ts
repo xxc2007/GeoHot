@@ -63,6 +63,12 @@ export const SITE = {
 } as const;
 
 /**
+ * 分享卡片模板版本。网页把值拼到 og:image 的 `?v=` 上，改版时旧 CDN 缓存会因 URL 变化自动失效；
+ * API 的 OG_TEMPLATE_VERSION 直接读它，保证两边永远一致。
+ */
+export const SHARE_CARD_VERSION = "og-2026-12-27.4";
+
+/**
  * 英文界面（/en 前缀页）的站点文案。品牌仍叫 GEOHOT；上面的中文导出一律不动。
  * description 是如实概括，五个事实一个不少：盯守信源、按空间显著性两次打分、同一事件多方报道
  * 并成一个事件、标题与摘要保持中文、每天早上出一份日报——英文页不给读者"内容也是英文"的错觉。
