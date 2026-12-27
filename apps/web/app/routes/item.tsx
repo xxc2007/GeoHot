@@ -8,7 +8,7 @@ import type { SiteItemDetail } from "@aihot/contracts/site";
 import { apiGet, loadOr404, withLang } from "../lib/api.server";
 import { breadcrumbLd, newsArticleLd, pageMeta, siteUrl, strictEnglish, titled } from "../lib/seo";
 import { fullDateTime, relativeTime } from "../lib/format";
-import { markRead } from "../lib/local-state";
+import { addReadingTime, addReadingTimeSync, markRead, recordHistory } from "../lib/local-state";
 import { publicPath } from "../lib/public-path";
 import { localeAppPath, localeFromPath, useLocale, type Locale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/item";
@@ -186,6 +186,59 @@ export default function ItemPage() {
     // markRead 现在是一把跨标签页的写（lib/local-state.ts），返回 Promise：effect 里不能把它当清理函数交回去。
     void markRead(item.id);
   }, [item.id]);
+  useEffect(() => {
+    // Personal space: keep a local browsing record and count visible time on the page. History and
+    // reading time stay in this browser (never part of the account sync document).
+    if (!item.id) return;
+    const id = item.id;
+    void recordHistory({
+      id,
+      title: item.title,
+      sourceName: item.source.name.replace(/（[^）]*）\s*$/, ""),
+      category: item.category ?? null,
+      score: item.score,
+      aiSelected: item.selected === true,
+    });
+    let visible = document.visibilityState === "visible";
+    let last = Date.now();
+    let pendingMs = 0;
+    const accumulate = () => {
+      const now = Date.now();
+      if (visible) pendingMs += Math.max(0, now - last);
+      last = now;
+    };
+    const flush = () => {
+      accumulate();
+      const whole = Math.floor(pendingMs / 1000);
+      if (whole > 0) {
+        pendingMs -= whole * 1000;
+        void addReadingTime(id, whole);
+      }
+    };
+    const flushSync = () => {
+      accumulate();
+      const whole = Math.floor(pendingMs / 1000);
+      if (whole > 0) {
+        pendingMs -= whole * 1000;
+        addReadingTimeSync(id, whole);
+      }
+    };
+    const onVisibility = () => {
+      accumulate();
+      visible = document.visibilityState === "visible";
+      last = Date.now();
+      if (!visible) flush();
+    };
+    const timer = window.setInterval(flush, 15000);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flushSync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flushSync);
+      flush();
+    };
+  }, [item.id, item.title, item.source.name, item.category, item.score, item.selected]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 1600);

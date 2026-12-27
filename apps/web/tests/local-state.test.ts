@@ -136,6 +136,33 @@ test("the story timeline order persists in this browser and defaults to newest f
   assert.equal(state.getTimelineOrder(), "desc");
 });
 
+test("browsing history records visits, reading time, removal and clearing", async () => {
+  const { state } = await reader();
+  const at = Date.parse("2026-12-28T02:00:00Z");
+  await state.recordHistory({ id: "item-a", title: "A", sourceName: "Source A", category: "physical", score: 80, aiSelected: true }, at);
+  await state.recordHistory({ id: "item-b", title: "B", sourceName: "Source B", category: null, score: null, aiSelected: false }, at + 1000);
+  assert.deepEqual(state.getHistory().map((h) => h.id), ["item-b", "item-a"]);
+  await state.addReadingTime("item-a", 65, at + 10_000);
+  const a = state.getHistory().find((h) => h.id === "item-a")!;
+  assert.equal(a.activeSeconds, 65);
+  assert.equal(a.days[beijingDate(at + 10_000)], 65);
+  assert.equal(a.visits, 1);
+  // Opening the same item again moves it to the top and bumps visits without losing time.
+  await state.recordHistory({ id: "item-a", title: "A2", sourceName: "Source A", category: "physical", score: 81, aiSelected: true }, at + 20_000);
+  const again = state.getHistory();
+  assert.equal(again[0]!.id, "item-a");
+  assert.equal(again[0]!.title, "A2");
+  assert.equal(again[0]!.visits, 2);
+  assert.equal(again[0]!.activeSeconds, 65);
+  // Synchronous flush used on pagehide also updates totals and the day bucket.
+  state.addReadingTimeSync("item-a", 12, at + 20_000);
+  assert.equal(state.getHistory().find((h) => h.id === "item-a")!.activeSeconds, 77);
+  await state.removeHistoryItem("item-b");
+  assert.deepEqual(state.getHistory().map((h) => h.id), ["item-a"]);
+  await state.clearHistory();
+  assert.deepEqual(state.getHistory(), []);
+});
+
 test("the order preference stays out of the export bundle readers already have", async () => {
   const { state } = await reader();
   state.setTimelineOrder("asc");

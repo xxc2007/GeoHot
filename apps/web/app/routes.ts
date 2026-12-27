@@ -29,6 +29,7 @@ export default [
   route("feedback", "routes/feedback.tsx"),
   route("more", "routes/more.tsx"),
   route("starred", "routes/starred.tsx"),
+  route("me", "routes/me.tsx"),
   route("agent", "routes/agent.tsx"),
   // 英文界面框架：读者面每条路由的 /en 前缀副本，同一组件文件、id 加 `en-` 前缀。组件里的界面串
   // 按 `lib/i18n.ts` 从路径判定语言后取字典；文章标题、摘要与日报正文仍是中文动态内容（页面自行
@@ -59,6 +60,7 @@ export default [
   route("en/feedback", "routes/feedback.tsx", { id: "en-feedback" }),
   route("en/more", "routes/more.tsx", { id: "en-more" }),
   route("en/starred", "routes/starred.tsx", { id: "en-starred" }),
+  route("en/me", "routes/me.tsx", { id: "en-me" }),
   route("en/agent", "routes/agent.tsx", { id: "en-agent" }),
   // 模型榜是 AI 行业专属模块：FEATURES.leaderboard=false 时不注册路由，对应 chunk 不进构建产物。
   // 旧链接的公开重定向（/leaderboard/methodology、/leaderboard/category/(aesthetics|writing)）仍在

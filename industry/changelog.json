@@ -1,6 +1,30 @@
 {
-  "latestVersion": "2026-12-28T00:20",
+  "latestVersion": "2026-12-28T01:35",
   "releases": [
+    {
+      "date": "2026-12-28",
+      "time": "01:35",
+      "major": false,
+      "kind": "新增",
+      "title": "个人空间：浏览记录、收藏与阅读时间",
+      "body": [
+        "新增「我的空间」：顶部显示已读、收藏、累计阅读和今日阅读，下面按概览、浏览记录、收藏三个标签查看。",
+        "打开内容会自动记录浏览时间、阅读时长、来源与分类；浏览记录可按天回看、单条移除或清空，长文按页面可见时长累计。",
+        "侧栏、移动端更多页与账号面板都可进入我的空间；浏览记录与阅读时长只保存在本机，收藏与已读仍随账号同步。"
+      ],
+      "en": {
+        "title": "My space: browsing history, saved items and reading time",
+        "body": [
+          "A new My space page opens with read count, saved count, total reading time and today\u2019s reading, with Overview, History and Saved tabs below.",
+          "Opening an item records when it was read, how long the page was visible, its source and category; history groups by day and can be removed one by one or cleared.",
+          "My space is reachable from the sidebar, the mobile More page and the account panel; history and reading time stay on this device, while saved items and read marks keep syncing."
+        ]
+      },
+      "tags": [
+        "account",
+        "web"
+      ]
+    },
     {
       "date": "2026-12-28",
       "time": "00:20",

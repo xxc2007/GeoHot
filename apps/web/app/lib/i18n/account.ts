@@ -11,6 +11,7 @@ const zh = {
 
   titleSignIn: "登录 GEOHOT",
   titleAccount: "账号与同步",
+  openSpace: "进入我的空间",
   closeAria: "关闭",
 
   // 验证码通过后顶部居中的绿色成功提示条（不是全屏页、也不是账号管理面板；管理面板仍可进入）。
@@ -99,6 +100,7 @@ const en: typeof zh = {
 
   titleSignIn: "Sign in to GEOHOT",
   titleAccount: "Account & sync",
+  openSpace: "Open my space",
   closeAria: "Close",
 
   successTitle: "You're signed in",

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { publicPath } from "../../lib/public-path";
 import type { Locale } from "../../lib/i18n";
 import {
-  IconApps, IconBolt, IconBookmark, IconChart, IconDoc, IconFlame, IconGrid, IconHeart, IconHistory, IconList, IconMessage, IconPlug,
+  IconApps, IconBolt, IconBookmark, IconChart, IconDoc, IconFlame, IconGrid, IconHeart, IconHistory, IconList, IconMessage, IconPlug, IconUsers,
 } from "../icons";
 
 export interface NavItem {
@@ -57,6 +57,7 @@ export const SIDEBAR: Array<{ title: string; titleEn: string; items: NavItem[] }
       { to: "/daily", label: withSubject("日报"), labelEn: "Daily brief", icon: IconDoc },
       { to: "/topics", label: "主题", labelEn: "Topics", icon: IconGrid },
       { to: "/starred", label: "收藏", labelEn: "Saved", icon: IconBookmark },
+      { to: "/me", label: "我的空间", labelEn: "My space", icon: IconUsers },
     ],
   },
   // The optional AI-only modules (industry/features.ts), listed from the same flag test as MORE_PATHS.
@@ -82,7 +83,7 @@ export const TABBAR: NavItem[] = [
 ];
 
 /** Pages reached from the mobile "更多" tab keep that tab highlighted. Closed modules are absent. */
-export const MORE_PATHS = ["/more", "/starred", ...OPTIONAL_PATHS, "/agent", "/about", "/changelog", "/feedback", "/terms", "/privacy"];
+export const MORE_PATHS = ["/more", "/starred", "/me", ...OPTIONAL_PATHS, "/agent", "/about", "/changelog", "/feedback", "/terms", "/privacy"];
 
 /**
  * 侧栏与标签栏共用的"这一格是不是当前页"。

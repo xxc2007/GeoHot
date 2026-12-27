@@ -7,6 +7,7 @@ import { ARTICLE_ID_PATTERN } from "@aihot/contracts/taxonomy";
 export const KEYS = {
   starred: "aihot-starred-items",
   read: "aihot-read-items",
+  history: "aihot-reading-history",
   theme: "aihot-theme",
   changelogSeen: "aihot-changelog-seen-version",
   feedbackDraft: "aihot-feedback-draft-v1",
@@ -16,6 +17,9 @@ export const KEYS = {
 
 export const STARRED_LIMIT = 500;
 export const READ_LIMIT = 5000;
+export const HISTORY_LIMIT = 800;
+/** Per-day reading seconds kept inside each history entry (weekly chart and "today" totals). */
+export const HISTORY_DAY_WINDOW = 30;
 export const IMPORT_MAX_CHARS = 2_000_000;
 const ID_PATTERN = ARTICLE_ID_PATTERN;
 
@@ -28,6 +32,26 @@ export interface LocalStarredItem {
   publishedAt: string | null;
   score: number | null;
   aiSelected: boolean;
+}
+
+/**
+ * One browsed item in the reader's personal space. Browsing history and reading time stay in this
+ * browser (never part of the account sync document): the page says so plainly.
+ * `days` holds Beijing-date → seconds for the recent window so the weekly chart and "today" stay
+ * accurate even when an item is opened again on a later day.
+ */
+export interface LocalHistoryItem {
+  id: string;
+  title: string;
+  sourceName: string;
+  category: string | null;
+  score: number | null;
+  aiSelected: boolean;
+  firstOpenedAt: number;
+  lastOpenedAt: number;
+  activeSeconds: number;
+  visits: number;
+  days: Record<string, number>;
 }
 
 function storage(kind: "local" | "session"): Storage | null {
@@ -89,6 +113,7 @@ function subscribeKey(key: string) {
 }
 const subscribeStarred = subscribeKey(KEYS.starred);
 const subscribeRead = subscribeKey(KEYS.read);
+const subscribeHistory = subscribeKey(KEYS.history);
 const subscribeTheme = subscribeKey(KEYS.theme);
 const subscribeChangelog = subscribeKey(KEYS.changelogSeen);
 const subscribeTimeline = subscribeKey(KEYS.timelineOrder);
@@ -253,6 +278,181 @@ export function markRead(id: string): Promise<void> {
     const next = [id, ...ids.filter((v) => v !== id)].slice(0, READ_LIMIT);
     writeRaw(KEYS.read, JSON.stringify(next));
     invalidate(KEYS.read);
+  });
+}
+
+// --- browsing history + reading time (local only, newest first) ---
+function isHistoryItem(v: unknown): v is LocalHistoryItem {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.id === "string" && ID_PATTERN.test(o.id) && typeof o.title === "string";
+}
+
+function normalizeHistoryDays(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [day, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) continue;
+    out[day] = Math.min(Math.floor(value), 7 * 86400);
+  }
+  // Keep the most recent days only; older keys are just noise in localStorage.
+  const keys = Object.keys(out).sort();
+  for (const day of keys.slice(0, Math.max(0, keys.length - HISTORY_DAY_WINDOW))) delete out[day];
+  return out;
+}
+
+function normalizeHistoryItem(v: Record<string, unknown>): LocalHistoryItem {
+  const now = Date.now();
+  const first = typeof v.firstOpenedAt === "number" && Number.isFinite(v.firstOpenedAt) ? v.firstOpenedAt : now;
+  const last = typeof v.lastOpenedAt === "number" && Number.isFinite(v.lastOpenedAt) ? v.lastOpenedAt : first;
+  const active = typeof v.activeSeconds === "number" && Number.isFinite(v.activeSeconds) ? Math.min(Math.max(0, Math.floor(v.activeSeconds)), 30 * 86400) : 0;
+  const visits = typeof v.visits === "number" && Number.isFinite(v.visits) ? Math.min(Math.max(1, Math.floor(v.visits)), 100000) : 1;
+  return {
+    id: String(v.id),
+    title: String(v.title).slice(0, 500),
+    sourceName: typeof v.sourceName === "string" ? v.sourceName.slice(0, 300) : "",
+    category: typeof v.category === "string" ? v.category.slice(0, 64) : null,
+    score: typeof v.score === "number" && Number.isFinite(v.score) ? v.score : null,
+    aiSelected: v.aiSelected === true,
+    firstOpenedAt: Math.min(first, last),
+    lastOpenedAt: last,
+    activeSeconds: active,
+    visits,
+    days: normalizeHistoryDays(v.days),
+  };
+}
+
+export function getHistory(): LocalHistoryItem[] {
+  return cached(KEYS.history, () => {
+    const raw = readRaw(KEYS.history);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(isHistoryItem)
+        .map((v) => normalizeHistoryItem(v as unknown as Record<string, unknown>))
+        .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
+        .slice(0, HISTORY_LIMIT);
+    } catch {
+      return [];
+    }
+  });
+}
+
+export interface HistoryVisitInput {
+  id: string;
+  title: string;
+  sourceName: string;
+  category: string | null;
+  score: number | null;
+  aiSelected: boolean;
+}
+
+/** Record an item open: refreshes the snapshot, bumps `visits`, stamps `lastOpenedAt` and moves it to the top. */
+export function recordHistory(visit: HistoryVisitInput, at: number = Date.now()): Promise<void> {
+  return editLocalData(() => {
+    if (!ID_PATTERN.test(visit.id)) return;
+    const list = getHistory();
+    const existing = list.find((item) => item.id === visit.id);
+    const day = beijingDate(at);
+    const entry: LocalHistoryItem = existing
+      ? {
+          ...existing,
+          title: visit.title.slice(0, 500),
+          sourceName: visit.sourceName.slice(0, 300),
+          category: visit.category ? visit.category.slice(0, 64) : null,
+          score: typeof visit.score === "number" && Number.isFinite(visit.score) ? visit.score : null,
+          aiSelected: visit.aiSelected === true,
+          lastOpenedAt: Math.max(existing.lastOpenedAt, at),
+          visits: Math.min(existing.visits + 1, 100000),
+          days: normalizeHistoryDays({ ...existing.days, [day]: existing.days[day] ?? 0 }),
+        }
+      : {
+          id: visit.id,
+          title: visit.title.slice(0, 500),
+          sourceName: visit.sourceName.slice(0, 300),
+          category: visit.category ? visit.category.slice(0, 64) : null,
+          score: typeof visit.score === "number" && Number.isFinite(visit.score) ? visit.score : null,
+          aiSelected: visit.aiSelected === true,
+          firstOpenedAt: at,
+          lastOpenedAt: at,
+          activeSeconds: 0,
+          visits: 1,
+          days: { [day]: 0 },
+        };
+    const next = [entry, ...list.filter((item) => item.id !== visit.id)].slice(0, HISTORY_LIMIT);
+    writeRaw(KEYS.history, JSON.stringify(next));
+    invalidate(KEYS.history);
+  });
+}
+
+/** Add visible reading seconds to a history entry (called on a timer and when leaving the page). */
+export function addReadingTime(id: string, seconds: number, at: number = Date.now()): Promise<void> {
+  return editLocalData(() => {
+    const whole = Math.floor(seconds);
+    if (!ID_PATTERN.test(id) || whole <= 0) return;
+    const list = getHistory();
+    const existing = list.find((item) => item.id === id);
+    if (!existing) return;
+    const day = beijingDate(at);
+    const nextEntry: LocalHistoryItem = {
+      ...existing,
+      activeSeconds: Math.min(existing.activeSeconds + whole, 30 * 86400),
+      days: normalizeHistoryDays({ ...existing.days, [day]: (existing.days[day] ?? 0) + whole }),
+    };
+    writeRaw(KEYS.history, JSON.stringify(list.map((item) => (item.id === id ? nextEntry : item))));
+    invalidate(KEYS.history);
+  });
+}
+
+/**
+ * Synchronous last-chance write used from `pagehide`: Web Locks and an async read-modify-write can be
+ * dropped when the document unloads, so the final visible seconds would vanish on a full navigation or
+ * tab close. It is best-effort and still validates every row it reads.
+ */
+export function addReadingTimeSync(id: string, seconds: number, at: number = Date.now()): void {
+  const whole = Math.floor(seconds);
+  if (!ID_PATTERN.test(id) || whole <= 0) return;
+  const raw = readRaw(KEYS.history);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const list = parsed.filter(isHistoryItem).map((v) => normalizeHistoryItem(v as unknown as Record<string, unknown>));
+    const existing = list.find((item) => item.id === id);
+    if (!existing) return;
+    const day = beijingDate(at);
+    const next = list.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            activeSeconds: Math.min(item.activeSeconds + whole, 30 * 86400),
+            days: normalizeHistoryDays({ ...item.days, [day]: (item.days[day] ?? 0) + whole }),
+          }
+        : item,
+    );
+    if (writeRaw(KEYS.history, JSON.stringify(next))) invalidate(KEYS.history);
+  } catch {
+    /* damaged store: leave it untouched */
+  }
+}
+
+export function removeHistoryItem(id: string): Promise<void> {
+  return editLocalData(() => {
+    const list = getHistory();
+    const next = list.filter((item) => item.id !== id);
+    if (next.length === list.length) return;
+    writeRaw(KEYS.history, JSON.stringify(next));
+    invalidate(KEYS.history);
+  });
+}
+
+export function clearHistory(): Promise<void> {
+  return editLocalData(() => {
+    writeRaw(KEYS.history, JSON.stringify([]));
+    invalidate(KEYS.history);
   });
 }
 
@@ -441,6 +641,7 @@ export function applySyncedLocal(patch: SyncedLocalPatch): Promise<void> {
 
 // --- React hooks ---
 const EMPTY_STARRED: LocalStarredItem[] = [];
+const EMPTY_HISTORY: LocalHistoryItem[] = [];
 const EMPTY_SET = new Set<string>();
 
 export function useStarred(): LocalStarredItem[] {
@@ -453,6 +654,10 @@ export function useIsStarred(id: string): boolean {
 
 export function useReadSet(): Set<string> {
   return useSyncExternalStore(subscribeRead, getReadSet, () => EMPTY_SET);
+}
+
+export function useHistory(): LocalHistoryItem[] {
+  return useSyncExternalStore(subscribeHistory, getHistory, () => EMPTY_HISTORY);
 }
 
 export function useThemePreference(): ThemePreference {

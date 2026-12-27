@@ -1,0 +1,86 @@
+# 我的空间：个人主页空间设计
+
+日期：2026-12-28
+
+## 目标
+
+把原本只藏在「账号与同步」弹窗里的账号入口，扩展成一个可回看的个人阅读空间：`/me`（英文 `/en/me`，导航名「我的空间 / My space」）。首屏回答三个问题：这是谁、读了多少、接下来能做什么；其余内容用标签页收纳。
+
+## 调研与参考
+
+- **Profile Page Design: 7 UI Examples Worth Copying**（Studio Huncho）
+  https://studiohuncho.com/blog/profile-page-design
+  优秀个人主页的共同点：身份第一屏（头像/姓名/一句话）、用真实数据而不是形容词证明（置顶内容、活动日历）、一个主动作、统计收成一行、其余内容放进标签页而不是堆成长页。
+- **GitHub Profile**
+  左侧身份与关注入口，右侧置顶仓库与贡献日历——用"随时间发生的活动"讲故事。
+- **Readwise Reader / 个人阅读仪表盘**（nheer.com 的 Hardcover 阅读主页实践）
+  https://nheer.com/posts/2025/11/2025-11-29_reading-page-hardcover
+  顶部放关键阅读统计（本年度阅读量、完成数、日均页数），接着是正在读与最近读完，再往下才是完整历史。
+- **Letterboxd 个人主页**（影迷日记与 Four Favorites 把「最爱」和「按时间记录」放在最显眼处）
+  https://www.dumate.cn/s/m/ag_BGk44Lfe
+  轻量记录（看过/日记）降低摩擦，按时间排列形成可回看的历史。
+- **20 Profile Page Design Examples**（Eleken）
+  https://www.eleken.co/blog-posts/profile-page-design
+  个人页是用户在产品里的"自己的角落"：一部分来自注册资料，一部分由系统自动记录（注册时间、最近活动等）；数据要能被用户看懂、可管理。
+
+## 页面结构
+
+### 1. 身份头部
+
+- 邮箱首字母圆形头像（未登录时显示访客图标），标题显示邮箱或「本机访客」，下方一句话说明空间包含什么。
+- 状态行：已登录显示同步状态与上次同步时间；未登录显示「仅本机」。
+- 一个主操作：未登录是「登录 / 同步」；已登录是「立即同步」，旁边是较安静的「账号与同步」。
+
+### 2. 统计条（四格）
+
+| 指标 | 来源 | 说明 |
+| --- | --- | --- |
+| 已读 | `aihot-read-items`（随账号同步） | 打开过的条目数 |
+| 收藏 | `aihot-starred-items`（随账号同步） | 稍后再看的内容数 |
+| 累计阅读 | `aihot-reading-history` 的 `activeSeconds` 合计 | 按页面可见时长统计 |
+| 今日阅读 | 每条记录 `days[今天]` 合计 | 附带「今日 N 篇 · 连续 N 天」 |
+
+连续天数：从今天（或昨天）起，向前数连续有浏览记录的天数；按北京时间日历日计算。
+
+### 3. 标签页
+
+- **概览**：左侧「最近浏览」「最近收藏」预览；右侧「近 7 天阅读」柱状图、「常看分类」占比条、「数据说明」。
+- **浏览记录**：按北京时间分组（今天 / 昨天 / 日期），每条显示打开时间、标题、来源、分类、阅读时长、浏览次数；可单条移除，清空前需二次确认；底部说明记录仅存本机。
+- **收藏**：按收藏时间倒序显示标题、摘要、来源、发布时间、收藏时间；可取消收藏；提供「导入 / 导出与管理」进入原 `/starred` 页；已下架或仅摘要的条目保留原有提示。
+
+### 4. 入口
+
+- 桌面侧栏「内容」组新增「我的空间」（`/me`）。
+- 移动端「更多」页「偏好」组新增「我的空间」，底部标签栏高亮「更多」。
+- 已登录的「账号与同步」弹窗新增主按钮「进入我的空间」；原同步、退出、注销流程不变。
+- 绿色登录成功条与账号面板保持原有行为。
+
+## 数据模型与隐私边界
+
+- **浏览记录与阅读时长只保存在这台设备**（`localStorage` 键 `aihot-reading-history`），不进入账号同步文档，不上传云端；页面在概览与浏览记录底部都明确说明。
+- 收藏、已读与偏好仍走原有账号同步（`stars` / `read` / `prefs`），本次没有改变服务端契约与合并规则。
+- 记录结构 `LocalHistoryItem`：
+  - `id`、`title`、`sourceName`、`category`、`score`、`aiSelected`：打开时的快照；
+  - `firstOpenedAt` / `lastOpenedAt` / `visits`：首次打开、最近打开与打开次数；
+  - `activeSeconds`：累计阅读秒数；
+  - `days`：最近 30 天按北京时间日期分桶的秒数（用于 7 天柱状图与今日阅读）。
+- 上限：`HISTORY_LIMIT = 800` 条；单条 `days` 仅保留最近 30 天；`activeSeconds` 上限 30 天。
+- 计时：条目页可见时每 15 秒写入一次；切到后台 `visibilitychange` 立即结算；`pagehide` 与组件卸载做最后同步落盘（`addReadingTimeSync`），保证整页跳转/关闭不丢最后一截时间。只统计页面可见时间，不统计后台标签页。
+- 旧数据：本次发布前只有「已读」ID 列表，没有历史快照与时长，因此历史列表与时长从发布后开始累计；「已读」统计仍显示原有累计数。
+
+## 关键文件
+
+- `apps/web/app/routes/me.tsx`：页面本体（概览 / 浏览记录 / 收藏）。
+- `apps/web/app/lib/local-state.ts`：`getHistory` / `recordHistory` / `addReadingTime` / `addReadingTimeSync` / `removeHistoryItem` / `clearHistory` / `useHistory`。
+- `apps/web/app/lib/space-stats.ts`：纯统计函数（时长文案、连续天数、7 天柱、分类、按天分组），便于单测。
+- `apps/web/app/lib/i18n/pages/me.ts`：中英文案。
+- `apps/web/app/routes/item.tsx`：打开条目时记录浏览快照并启动阅读计时。
+- `apps/web/app/components/shell/nav.ts`、`Sidebar.tsx`、`routes/more.tsx`、`components/shell/Account.tsx`：入口与账号弹窗链接。
+- `apps/web/app/routes.ts`：注册 `/me` 与 `/en/me`。
+
+## 测试
+
+- `apps/web/tests/space-stats.test.ts`：时长文案、总计/今日/连续天数/7 天柱/分类、>按天分组与日期标题。
+- `apps/web/tests/local-state.test.ts`：新增「browsing history records visits, reading time, removal and clearing」，覆盖去重排序、访问次数、时长累加、同步落盘与清空。
+- 既有 `account-doc.test.ts`、`login-poster-ui.test.ts` 保证账号同步与登录成功条不被破坏。
+- 本地浏览器验收：访客空态、已登录（模拟账号接口）桌面与手机截图、三个标签页、清空二次确认、从账号面板进入我的空间、条目页打开后记录浏览与阅读时长。
