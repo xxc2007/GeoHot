@@ -1,6 +1,58 @@
 {
-  "latestVersion": "2026-12-27T13:40",
+  "latestVersion": "2026-12-27T14:50",
   "releases": [
+    {
+      "date": "2026-12-27",
+      "time": "14:50",
+      "major": true,
+      "kind": "更新",
+      "title": "Agent 与搜索引擎，读懂 GEOHOT",
+      "body": [
+        "新增 11 个 /api/v1/agent 端点：Markdown 回答带回答提示与不可信资料边界；guide 等三项支持 lang=en。",
+        "新增 /stories 与 /en/stories 事件档案；sitemap 改为分片索引，news.xml 只收 48 小时内条目，另有英文站点地图。",
+        "按 AIHOT 开源引擎选择性移植，未迁移 AI 专属模块；根域 robots 仍由 Cloudflare 托管，需在控制台调整后再应用。"
+      ],
+      "en": {
+        "title": "Agents and search engines can read GEOHOT",
+        "body": [
+          "Eleven /api/v1/agent endpoints answer in Markdown with answer hints and an untrusted-material fence; guide, latest and search accept lang=en.",
+          "New /stories and /en/stories archives; sitemaps become a shard index, news.xml lists the last 48 hours, and English sitemaps ship alongside.",
+          "Selectively ported from the open-source AIHOT engine without its AI-only modules; the root robots file is still managed by Cloudflare and needs a dashboard change first."
+        ]
+      },
+      "tags": [
+        "agent",
+        "seo",
+        "stories",
+        "web",
+        "aeo"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "time": "14:45",
+      "major": false,
+      "kind": "修复",
+      "title": "事件档案冷读不再卡住第一屏",
+      "body": [
+        "事件档案的计数与分页改为并行读取；过期缓存先交上一版，再在后台换新。",
+        "加载器给档案接口 10 秒预算；部署预热补上中英文事件档案与 /stories、/en/stories 页面。",
+        "档案条数、排序与内容不变，单条事件详情与热点榜不受影响。"
+      ],
+      "en": {
+        "title": "The story archive no longer stalls the first screen on cold reads",
+        "body": [
+          "Archive counts and pages now read in parallel; an expired cache serves its last answer first and refreshes behind the request.",
+          "The loader gives the archive endpoint a 10-second budget, and deploy warm-up now covers both archives and the /stories and /en/stories pages.",
+          "Archive totals, order and content are unchanged; single story pages and the trending board are unaffected."
+        ]
+      },
+      "tags": [
+        "stories",
+        "performance",
+        "ops"
+      ]
+    },
     {
       "date": "2026-12-27",
       "time": "13:40",
