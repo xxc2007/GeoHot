@@ -171,10 +171,18 @@ if command -v systemctl >/dev/null 2>&1; then
     # 0.03–0.14s）。所以「这台机器只做读者面」是一个合法且应当被验收承认的形态，但必须写在磁盘上，
     # 不能靠人记住——/etc/geohot/readers-only 在位时 worker 允许 inactive，且必须以 disabled 落定
     # （否则重启机器会自己把它拉起来，把读者面再打一次）。没有这个标记的机器照旧要求三单元全 active。
-    for u in geohot-api geohot-web geohot-export; do
+    for u in geohot-api geohot-web; do
       state=$(systemctl is-active "$u" 2>/dev/null || true)
       [[ "$state" == "active" ]] && ok "$u active" || bad "$u 状态=$state —— api/web 是读者面，必须 active（见 deploy/geohot/systemd/）"
     done
+    # 导出排版服务（2026-12-28）：部署会把 geohot-export.service 铺到 /etc/systemd/system，
+    # 装了就必须 active —— 它不在时只有未命中的导出请求会 503（缓存命中的下载照常）。判据按"装了才判"，
+    # 与 workbuddy 桥同一口径：没装这一单元的旧机器不因此判红。
+    if [[ -n "$(systemctl list-unit-files geohot-export.service --no-legend 2>/dev/null)" ]]; then
+      state=$(systemctl is-active geohot-export 2>/dev/null || true)
+      [[ "$state" == "active" ]] && ok "geohot-export active" \
+        || bad "geohot-export 状态=$state —— 导出排版服务未运行，未命中的 PDF/Word 导出会 503（见 docs/export.md）"
+    fi
     reader_only=""
     if sudo -n test -f /etc/geohot/readers-only 2>/dev/null; then reader_only=1; fi
     worker_state=$(systemctl is-active geohot-worker 2>/dev/null || true)
