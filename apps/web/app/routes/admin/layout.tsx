@@ -34,7 +34,7 @@ const NAV: Array<{ group: string; items: Array<{ to: string; label: string; coun
     items: [
       { to: "/admin/content", label: "内容诊断" },
       // 2026-11-26：信源发现并入信源（?tab=discover），两个页面说的是一件事的两步。
-      { to: "/admin/sources", label: "信源", count: "sources", tone: "bad" },
+      { to: "/admin/sources", label: "信源" },
       { to: "/admin/feedback", label: "反馈", count: "feedback", tone: "accent" },
     ],
   },
@@ -44,7 +44,7 @@ const NAV: Array<{ group: string; items: Array<{ to: string; label: string; coun
       { to: "/admin/server", label: "服务器" },
       // 2026-11-26：运行看板 / 用量 / 模型 / 审计 / magpie 合并为「运行看板」的分页签，
       // 侧栏只留一个入口——五个入口指向同一批数据，读者面之外不需要五条路。
-      { to: "/admin/ops", label: "运行看板", count: "runs", tone: "bad" },
+      { to: "/admin/ops", label: "运行看板" },
       { to: "/admin/topics", label: "主题轮换" },
       { to: "/admin/settings", label: "设置" },
     ],
@@ -133,7 +133,7 @@ function AdminFrame({ me, counts, children }: { me?: AdminMe; counts: Counts; ch
               return (
                 <NavLink key={i.to} to={i.to} reloadDocument={i.to === "/admin/magpie"} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[13px] ${active ? "bg-ink text-bg" : "text-ink-3"}`}>
                   {i.label}
-                  {!!n && <span className="num ml-1 text-[11px] opacity-70">{n}</span>}
+                  {!!n && i.count === "feedback" && <span className="num ml-1 text-[11px] opacity-70">{n}</span>}
                 </NavLink>
               );
             })}
