@@ -35,12 +35,36 @@ export type AccountPrefKey = (typeof ACCOUNT_PREF_KEYS)[number];
 /** Chooses the reader's own display name: trimmed length 1–24, no control characters. */
 export const NICKNAME_MAX = 24;
 
-/** Built-in avatar: one drawn mark plus one palette colour, picked from these fixed lists (no upload). */
+/** Built-in avatar: one drawn mark plus one palette colour, picked from these fixed lists. Uploaded avatars use an `img:<file>` reference instead. */
 export const AVATAR_MARKS = ["ring", "grid", "peak", "wave", "star", "compass", "leaf", "orbit"] as const;
 export const AVATAR_COLORS = ["teal", "ink", "amber", "moss", "clay", "slate"] as const;
 export type AvatarMark = (typeof AVATAR_MARKS)[number];
 export type AvatarColor = (typeof AVATAR_COLORS)[number];
 export const DEFAULT_AVATAR = "ring:teal";
+
+/** Uploaded avatar reference: `img:` + the opaque 32-hex file name + `.webp` (never a path). */
+export const AVATAR_IMAGE_PREFIX = "img:";
+export const AVATAR_IMAGE_FILE_PATTERN = /^[a-f0-9]{32}\.webp$/;
+
+export function uploadedAvatarFile(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith(AVATAR_IMAGE_PREFIX)) return null;
+  const file = value.slice(AVATAR_IMAGE_PREFIX.length);
+  return AVATAR_IMAGE_FILE_PATTERN.test(file) ? file : null;
+}
+
+export function isUploadedAvatarValue(value: unknown): value is string {
+  return uploadedAvatarFile(value) !== null;
+}
+
+export function uploadedAvatarValue(file: string): string {
+  return `${AVATAR_IMAGE_PREFIX}${file}`;
+}
+
+/** Public API path for an uploaded avatar reference; null for built-in marks and invalid values. */
+export function avatarImagePath(value: unknown): string | null {
+  const file = uploadedAvatarFile(value);
+  return file ? `/api/site/avatars/${file}` : null;
+}
 
 export function isNicknameValue(value: unknown): value is string {
   if (typeof value !== "string") return false;
@@ -49,15 +73,19 @@ export function isNicknameValue(value: unknown): value is string {
 }
 
 /** `mark:color`, both sides from the fixed lists above. */
-export function isAvatarValue(value: unknown): value is string {
+export function isBuiltInAvatarValue(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 32) return false;
   const parts = value.split(":");
   if (parts.length !== 2) return false;
   return (AVATAR_MARKS as readonly string[]).includes(parts[0]!) && (AVATAR_COLORS as readonly string[]).includes(parts[1]!);
 }
 
+export function isAvatarValue(value: unknown): value is string {
+  return isUploadedAvatarValue(value) || isBuiltInAvatarValue(value);
+}
+
 export function parseAvatar(value: string | null | undefined): { mark: AvatarMark; color: AvatarColor } {
-  const text = isAvatarValue(value) ? value : DEFAULT_AVATAR;
+  const text = typeof value === "string" && isBuiltInAvatarValue(value) ? value : DEFAULT_AVATAR;
   const [mark, color] = text.split(":");
   return { mark: mark as AvatarMark, color: color as AvatarColor };
 }

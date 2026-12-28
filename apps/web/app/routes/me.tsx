@@ -1,17 +1,18 @@
 // Personal space: identity header, reading stats, browsing history and saved items in one page.
 // Collections: saved/read sync through the account document; the history list and reading time live
 // in this browser (local-state.ts), and while signed in only item ids/open times/visits are reported.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Route } from "./+types/me";
-import { AVATAR_COLORS, AVATAR_MARKS, DEFAULT_AVATAR, NICKNAME_MAX, avatarValue, isNicknameValue, parseAvatar } from "@aihot/contracts/account";
+import { AVATAR_COLORS, AVATAR_MARKS, DEFAULT_AVATAR, NICKNAME_MAX, avatarValue, isNicknameValue, isUploadedAvatarValue, parseAvatar } from "@aihot/contracts/account";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { pageMeta } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale, type Locale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/me";
 import { copy as feedCopy } from "../lib/i18n/feed";
-import { openAccountPanel, reportHistoryClear, reportHistoryRemove, syncNowForced, useAccount } from "../lib/account.ts";
+import { AccountApiError, openAccountPanel, reportHistoryClear, reportHistoryRemove, syncNowForced, uploadReaderAvatar, useAccount } from "../lib/account.ts";
+import { prepareAvatarImage } from "../lib/avatar-image";
 import {
   clearHistory,
   removeHistoryItem,
@@ -266,30 +267,104 @@ export default function MySpacePage() {
       ]
     : [<span key="guest" className="text-ink-4">{c.guestStatus}</span>];
 
-  // Identity editor: nickname and one drawn avatar, drafts applied only on save.
+  // Identity editor: nickname, built-in avatar or an uploaded photo. The picked photo is centre-cropped
+  // and compressed in the browser for preview; it is uploaded only when the reader saves, so cancelling
+  // leaves neither a server file nor a changed sync document.
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState("");
   const [avatarDraft, setAvatarDraft] = useState(DEFAULT_AVATAR);
+  const [pendingAvatar, setPendingAvatar] = useState<{ blob: Blob; previewUrl: string; name: string } | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [identityError, setIdentityError] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const previewUrlRef = useRef<string | null>(null);
   const { mark: avatarMark, color: avatarColor } = parseAvatar(avatarDraft);
+  const uploadedDraft = isUploadedAvatarValue(avatarDraft);
+  const builtinSelected = !pendingAvatar && !uploadedDraft;
+
+  const releasePreview = () => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+  };
+  useEffect(() => releasePreview, []);
+
+  const clearPendingAvatar = () => {
+    releasePreview();
+    setPendingAvatar(null);
+  };
+
+  const avatarErrorText = (error: unknown): string => {
+    const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+    const messages = c.identity.uploadErrors as Record<string, string>;
+    if (code && messages[code]) return messages[code]!;
+    if (error instanceof AccountApiError && error.detail) return error.detail;
+    return c.identity.uploadErrors.fallback;
+  };
 
   const openIdentity = () => {
     setNicknameDraft(nickname ?? "");
     setAvatarDraft(avatar);
+    clearPendingAvatar();
+    setAvatarBusy(false);
     setIdentityError(null);
     setEditingIdentity(true);
   };
 
-  const saveIdentity = () => {
+  const closeIdentity = () => {
+    clearPendingAvatar();
+    setAvatarBusy(false);
+    setIdentityError(null);
+    setEditingIdentity(false);
+  };
+
+  const pickAvatarFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    setIdentityError(null);
+    try {
+      const blob = await prepareAvatarImage(file);
+      releasePreview();
+      const previewUrl = URL.createObjectURL(blob);
+      previewUrlRef.current = previewUrl;
+      setPendingAvatar({ blob, previewUrl, name: file.name });
+    } catch (error) {
+      setIdentityError(avatarErrorText(error));
+    }
+  };
+
+  const chooseBuiltinAvatar = (value: string) => {
+    clearPendingAvatar();
+    setAvatarDraft(value);
+  };
+
+  const saveIdentity = async () => {
+    if (avatarBusy) return;
     const trimmed = nicknameDraft.trim();
     if (trimmed && !isNicknameValue(trimmed)) {
       setIdentityError(c.identity.invalid);
       return;
     }
-    setNickname(trimmed || null);
-    setAvatar(avatarDraft);
     setIdentityError(null);
-    setEditingIdentity(false);
+    setAvatarBusy(true);
+    try {
+      let nextAvatar = avatarDraft;
+      if (pendingAvatar) {
+        if (!signedIn) {
+          setIdentityError(c.identity.uploadSignIn);
+          return;
+        }
+        nextAvatar = await uploadReaderAvatar(pendingAvatar.blob);
+      }
+      setNickname(trimmed || null);
+      setAvatar(nextAvatar);
+      clearPendingAvatar();
+      setEditingIdentity(false);
+    } catch (error) {
+      setIdentityError(avatarErrorText(error));
+    } finally {
+      setAvatarBusy(false);
+    }
   };
 
   const homeHref = localeAppPath("/", locale);
@@ -351,7 +426,11 @@ export default function MySpacePage() {
             <p className="text-[12px] text-ink-4">{c.identity.hint}</p>
           </div>
           <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start">
-            <ReaderAvatar value={avatarDraft} name={nicknameDraft.trim() || displayName} className="size-14" />
+            {pendingAvatar ? (
+              <img src={pendingAvatar.previewUrl} alt={c.identity.uploadPreviewAlt} className="size-14 shrink-0 rounded-full object-cover ring-1 ring-line" />
+            ) : (
+              <ReaderAvatar value={avatarDraft} name={nicknameDraft.trim() || displayName} className="size-14" />
+            )}
             <div className="min-w-0 flex-1 space-y-4">
               <label className="block">
                 <span className="text-[12px] font-medium text-ink-3">{c.identity.nicknameLabel}</span>
@@ -366,40 +445,91 @@ export default function MySpacePage() {
                 <span className="mt-1 block text-[11.5px] text-ink-4">{c.identity.nicknameHint}</span>
               </label>
               <div>
-                <span className="text-[12px] font-medium text-ink-3">{c.identity.avatarLabel}</span>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {AVATAR_MARKS.map((mark) => (
-                    <button
-                      key={mark}
-                      type="button"
-                      aria-label={c.identity.marks[mark]}
-                      aria-pressed={avatarMark === mark}
-                      onClick={() => setAvatarDraft(avatarValue(mark, avatarColor))}
-                      className={"rounded-full p-0.5 transition-shadow " + (avatarMark === mark ? "ring-2 ring-accent" : "ring-1 ring-transparent hover:ring-line-strong")}
-                    >
-                      <ReaderAvatar value={avatarValue(mark, avatarColor)} name="" className="size-8" />
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-ink-3">{c.identity.avatarLabel}</span>
+                  <span className="text-[11.5px] text-ink-4">{c.identity.uploadOrBuiltin}</span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  {signedIn ? (
+                    <>
+                      <input
+                        ref={avatarInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        aria-label={c.identity.uploadButton}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          void pickAvatarFile(file);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        disabled={avatarBusy}
+                        className={buttonClass("secondary", "sm")}
+                      >
+                        {pendingAvatar ? c.identity.uploadReplace : c.identity.uploadButton}
+                      </button>
+                      {(pendingAvatar || uploadedDraft) && (
+                        <button
+                          type="button"
+                          disabled={avatarBusy}
+                          onClick={() => {
+                            if (pendingAvatar) clearPendingAvatar();
+                            else setAvatarDraft(DEFAULT_AVATAR);
+                          }}
+                          className={buttonClass("ghost", "sm")}
+                        >
+                          {c.identity.removeUpload}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-[11.5px] text-ink-4">{c.identity.uploadSignIn}</span>
+                  )}
+                </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-4">{c.identity.uploadHint}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {AVATAR_MARKS.map((mark) => {
+                    const active = builtinSelected && avatarMark === mark;
+                    return (
+                      <button
+                        key={mark}
+                        type="button"
+                        aria-label={c.identity.marks[mark]}
+                        aria-pressed={active}
+                        onClick={() => chooseBuiltinAvatar(avatarValue(mark, avatarColor))}
+                        className={"rounded-full p-0.5 transition-shadow " + (active ? "ring-2 ring-accent" : "ring-1 ring-transparent hover:ring-line-strong")}
+                      >
+                        <ReaderAvatar value={avatarValue(mark, avatarColor)} name="" className="size-8" />
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {AVATAR_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      aria-label={c.identity.colors[color]}
-                      aria-pressed={avatarColor === color}
-                      onClick={() => setAvatarDraft(avatarValue(avatarMark, color))}
-                      className={"rounded-full p-0.5 transition-shadow " + (avatarColor === color ? "ring-2 ring-accent" : "ring-1 ring-transparent hover:ring-line-strong")}
-                    >
-                      <ReaderAvatar value={avatarValue(avatarMark, color)} name="" className="size-6" />
-                    </button>
-                  ))}
+                  {AVATAR_COLORS.map((color) => {
+                    const active = builtinSelected && avatarColor === color;
+                    return (
+                      <button
+                        key={color}
+                        type="button"
+                        aria-label={c.identity.colors[color]}
+                        aria-pressed={active}
+                        onClick={() => chooseBuiltinAvatar(avatarValue(avatarMark, color))}
+                        className={"rounded-full p-0.5 transition-shadow " + (active ? "ring-2 ring-accent" : "ring-1 ring-transparent hover:ring-line-strong")}
+                      >
+                        <ReaderAvatar value={avatarValue(avatarMark, color)} name="" className="size-6" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
               {identityError && <p role="alert" className="text-[12px] text-hot">{identityError}</p>}
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={saveIdentity} className={buttonClass("primary", "sm")}>{c.identity.save}</button>
-                <button type="button" onClick={() => setEditingIdentity(false)} className={buttonClass("ghost", "sm")}>{c.identity.cancel}</button>
+                <button type="button" onClick={() => { void saveIdentity(); }} disabled={avatarBusy} className={buttonClass("primary", "sm")}>{avatarBusy ? c.identity.uploadBusy : c.identity.save}</button>
+                <button type="button" onClick={closeIdentity} disabled={avatarBusy} className={buttonClass("ghost", "sm")}>{c.identity.cancel}</button>
                 <span className="text-[11.5px] text-ink-4">{signedIn ? c.identity.syncedNote : c.identity.localNote}</span>
               </div>
             </div>

@@ -27,7 +27,7 @@
 
 ### 1. 身份头部
 
-- 邮箱首字母圆形头像（未登录时显示访客图标），标题显示邮箱或「本机访客」，下方一句话说明空间包含什么。
+- 头像（内置标记配色或上传图片；未登录时显示访客图标），标题显示邮箱或「本机访客」，下方一句话说明空间包含什么。
 - 状态行：已登录显示同步状态与上次同步时间；未登录显示「仅本机」。
 - 一个主操作：未登录是「登录 / 同步」；已登录是「立即同步」，旁边是较安静的「账号与同步」。
 
@@ -57,6 +57,7 @@
 
 ## 数据模型与隐私边界
 
+- **头像上传（2026-12-28 增补）**：已登录读者可在身份编辑区选择 PNG/JPG/WebP（≤2 MB），浏览器居中裁成 512×512 WebP 预览，点保存时上传到 `POST /api/site/account/avatar`；图片存服务器 `.data/avatars/<32 位随机名>.webp`，同步文档只存 `img:<file>` 引用，公开只读地址为 `/api/site/avatars/<file>`。每账号一张、10 秒冷却、每小时 8 次；换图会换新文件名并删旧文件，改回内置头像时随同步文档更新删旧文件，注销账号级联删除记录与文件。无图或加载失败回退内置头像。调研对照见 `docs/avatar-upload-design.md`。
 - **浏览记录：未登录时只保存在这台设备**（`localStorage` 键 `aihot-reading-history`），不上传、不进入账号同步文档；登录后（`apps/web/app/lib/account.ts` 的 `reportHistory` / `flushHistory`）只上报 `id / first / last / visits` 四项到 `POST /api/site/account/history`，存进 `reader_history` 表：保留 90 天、每账号最多 500 条、单次最多 200 条、与同步文档共用每账号每分钟 60 次写入限额，服务端按 `least/greatest` 幂等合并。阅读时长、按日分桶、标题/来源/评分等列表快照仍只在本机。登录状态下移除单条或清空会发送 `remove` / `clear` 同步删除云端对应行；换账号登录时本机原账号的浏览记录会先清掉（与收藏、已读一致）。
 - 收藏、已读与偏好仍走原有账号同步（`stars` / `read` / `prefs`），本次没有改变服务端契约与合并规则。
 - **后台读者详情**：`GET /api/admin/readers/:id`（`packages/backend/src/admin/readers.ts` 的 `readerDetail`）与 `apps/web/app/routes/admin/reader.tsx` 只读展示单个账号的收藏（文档里的标题快照）、已读（文档 + 内容库标题）与浏览记录（`reader_history` + 内容库标题），按标签 100 条分页、无限滚动；`adminReadOrBusy` 只读包装，不写数据也不写审计。

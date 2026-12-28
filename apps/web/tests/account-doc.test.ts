@@ -106,6 +106,21 @@ test("fingerprints change when a local item, read mark or preference changes", (
   assert.notEqual(fp1.prefs!.theme, fp4.prefs!.theme);
 });
 
+test("uploaded avatar references normalize, merge and patch back intact", () => {
+  const ref = `img:${"b".repeat(32)}.webp`;
+  const cloud = normalizeDoc({ v: 1, prefs: { avatar: { t: 100, v: ref } } });
+  assert.equal(cloud.prefs!.avatar!.v, ref);
+  const rejected = normalizeDoc({ v: 1, prefs: { avatar: { t: 1, v: "img:../evil.webp" } } });
+  assert.deepEqual(Object.keys(rejected.prefs!), []);
+  const local = { stars: [], read: [], prefs: { theme: null, timelineOrder: "desc" as const, avatar: ref } };
+  const merged = mergeWithLocal(cloud, local, { stars: {}, read: {}, prefs: { avatar: 500 } }, 1000);
+  assert.equal(merged.prefs!.avatar!.v, ref);
+  assert.equal(merged.prefs!.avatar!.t, 500);
+  const patch = fromDocPatch(merged);
+  assert.equal(patch.avatar, ref);
+  assert.ok(fingerprintsOf(local).prefs!.avatar, "uploaded avatar takes part in change detection");
+});
+
 test("nickname and avatar normalize, merge by time and clear like other preferences", () => {
   const cloud = normalizeDoc({
     v: 1,

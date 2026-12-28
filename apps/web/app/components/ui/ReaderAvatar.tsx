@@ -1,7 +1,10 @@
-// A reader's built-in avatar: one drawn mark on one palette colour. No image is uploaded or fetched,
-// so this renders the same from the local store, the account document and the admin list.
-import type { ReactNode } from "react";
-import { parseAvatar, type AvatarColor, type AvatarMark } from "@aihot/contracts/account";
+// A reader's avatar: either a built-in drawn mark on a palette colour, or an uploaded photo stored
+// on this site and served from /api/site/avatars/<random>.webp. Sized marks and uploaded images
+// render the same in the personal space and the admin reader pages; a missing/broken image falls
+// back to the built-in mark instead of leaving a broken picture.
+import { useState, type ReactNode } from "react";
+import { avatarImagePath, parseAvatar, uploadedAvatarFile, type AvatarColor, type AvatarMark } from "@aihot/contracts/account";
+import { publicPath } from "../../lib/public-path";
 
 const MARKS: Record<AvatarMark, ReactNode> = {
   ring: <circle cx="12" cy="12" r="6.5" />,
@@ -34,6 +37,31 @@ export function ReaderAvatar({
   name: string;
   className?: string;
 }) {
+  const file = uploadedAvatarFile(value);
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const imagePath = file ? avatarImagePath(value) : null;
+  if (file && imagePath && failedFor !== value) {
+    return (
+      <span
+        role={name ? "img" : undefined}
+        aria-label={name || undefined}
+        aria-hidden={name ? undefined : true}
+        className={`grid shrink-0 place-items-center overflow-hidden rounded-full bg-bg-sunk ring-1 ring-line ${className}`}
+      >
+        <img
+          src={publicPath(imagePath)}
+          alt=""
+          width={512}
+          height={512}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailedFor(typeof value === "string" ? value : null)}
+          className="size-full object-cover"
+        />
+      </span>
+    );
+  }
   const { mark, color } = parseAvatar(value);
   const tone = COLORS[color];
   return (

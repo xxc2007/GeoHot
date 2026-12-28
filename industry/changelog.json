@@ -1,6 +1,30 @@
 {
-  "latestVersion": "2026-12-28T16:20",
+  "latestVersion": "2026-12-28T18:50",
   "releases": [
+    {
+      "date": "2026-12-28",
+      "time": "18:50",
+      "major": false,
+      "kind": "新增",
+      "title": "我的空间支持上传自定义头像",
+      "body": [
+        "「我的空间」头像区新增上传图片：PNG、JPG 或 WebP 原图不超过 2 MB，浏览器里居中裁成方形并压缩后上传。",
+        "服务端按文件头校验并重编码为 512×512 WebP、去除 EXIF，每个账号只保留一张，换图即换新地址并删除旧文件；未上传仍可用内置头像。",
+        "头像保存在服务器本地持久目录并随每日备份保留，改回内置头像或注销账号时删除；隐私说明与使用规则同步更新。"
+      ],
+      "en": {
+        "title": "My space can upload a custom avatar",
+        "body": [
+          "My space now accepts an uploaded avatar: PNG, JPG or WebP up to 2 MB, centre-cropped to a square and compressed in the browser before upload.",
+          "The server checks the file header, re-encodes it as a 512×512 WebP without EXIF, keeps one image per account and swaps the URL while deleting the old file; built-in avatars remain.",
+          "Avatar files live in the server's local persistent directory, travel with the daily backup and are deleted on reverting to a built-in avatar or deleting the account; privacy and terms updated."
+        ]
+      },
+      "tags": [
+        "account",
+        "web"
+      ]
+    },
     {
       "date": "2026-12-28",
       "time": "16:20",
