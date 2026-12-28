@@ -20,6 +20,12 @@
 `ETag: W/"export-<指纹前 32 位>"`（`If-None-Match` 命中 304）、`Cache-Control: private, max-age=0, must-revalidate`、
 `X-Robots-Tag: noindex`、`X-Content-Type-Options: nosniff`。附件不进 CDN 缓存；撤稿或改稿后指纹变化，旧 URL 立即 404 或响应新文件。
 
+> nginx 层注意：主 location 开着 `proxy_cache`（`geohot-public-cache.conf`），哪怕导出路由在 map 里是 BYPASS，
+> nginx 也不会把客户端的 `If-None-Match` 转给上游，导出响应是 `private` 不可缓存 → 客户端只能拿到 200 整包。
+> 所以 `/geohot/api/site/{items,reports}/` 有单独的 `proxy_cache off` location，见
+> `deploy/geohot/nginx/geohot-export-location.conf`（需在 `xxc2007.me` 的 `:80` 与 `:443` server 块里 include，
+> 两个 server 块都要，Cloudflare 是 80 明文回源）。
+
 导出范围与门槛（`packages/backend/src/export/data.ts`）：
 - 条目：`loadItemDetail(id, { lang })` 返回 `found` 才导出；读的是与页面相同的 `siteItemDetail` 投影。全文版解析正文 HTML 为块（段落/标题/列表/引用/代码/表格/图片与图注）；`readingMode=summary-licence`、英文 strict 缺正文等只导出标题与摘要，并在纸面印上「摘要版」说明；`body.truncated` 时印上「节选：展示前 N 字 / 原文约 M 字」；X 条目的原推/译文走同一正文通道，`x.media` 最多附 4 张图。
 - 期次：`loadReport(kind, key, lang)` 为真且 `readable` 才导出；期号取 `reports.issue_no`。已撤下/不可用的引用不进导出版（脚注说明略去多少条）。
@@ -77,6 +83,7 @@ curl -fsS -o /tmp/geo.pdf -D - 'http://127.0.0.1:3001/api/site/items/<id>/export
 curl -fsS -o /tmp/geo.docx -D - 'http://127.0.0.1:3001/api/site/reports/daily/<key>/export/docx'
 ```
 
+- 304 生效的两层都要在：API 返回弱 ETag（本机 `curl -H 'If-None-Match: …' http://127.0.0.1:3001/...` 应 304），nginx 的导出 location 关掉 `proxy_cache`（`X-Geohot-Public-Cache` 不再出现；带同一 ETag 经公网应 304）。少了后一层只会表现为「公网永远 200」，下载本身仍正常。
 - 导出失败（未命中且导出服务不可用）返回 503；`journalctl -u geohot-export -n 50` 可见 `rendered` / `render failed` 行（只含类型、格式、耗时、字节数，不含标题正文）。
 - 内存：本机冒烟单进程峰值约 290 MB（pdf + docx 同进程）；线上首次生成后在 `systemctl show geohot-export -p MemoryCurrent -p MemoryPeak` 复核。若被 `MemoryMax` 杀掉，`systemctl status geohot-export` 会显示 `oom-kill` / `status=9/KILL`，此时先看是不是单篇图多/正文长，再按实测调 `EXPORT_JOB_TIMEOUT_MS` 或降低单篇图片上限，保持 320M 上限不变。
 - 回滚：把 `geohot-export.service` disable --now 只影响未命中缓存的导出（接口 503）；旧代码回滚按 `deploy/geohot/rollback.sh`。
