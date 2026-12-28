@@ -11,6 +11,7 @@ import { Link } from "react-router";
 import type { ReportCitation, ReportDetail, ReportKind, ReportNavigationEntry } from "@aihot/contracts/site";
 import { shortSourceName } from "../../lib/format";
 import { safeExternalHref } from "../../lib/safe-url.ts";
+import { publicPath } from "../../lib/public-path";
 import { useLocale, type Locale } from "../../lib/i18n";
 import { copy } from "../../lib/i18n/report";
 import { Badge } from "../../components/ui/Badge";
@@ -444,8 +445,17 @@ export function ReportPaper({ report, index, now }: { report: ReportDetail; inde
   // at its anchor, so it has to appear on the same condition. It used to appear always, and on the first
   // weekly or monthly of a series (#report-history matched nothing) it sat there as a dead in-page link.
   const hasHistory = !daily && index.some((e) => e.key !== report.key);
+  const exportBase = `/api/site/reports/${report.kind}/${report.key}/export`;
   return (
     <article data-paper="" className="@container">
+      {report.readable && (
+        <div data-print="hide" className="flex flex-wrap items-center justify-end gap-1.5 pt-2 text-caption text-ink-4">
+          <span>{c.exportLead}</span>
+          <a className="font-medium text-accent underline-offset-2 hover:underline" href={publicPath(`${exportBase}/pdf?lang=${locale}`)} download>{c.exportPdf}</a>
+          <span aria-hidden="true">·</span>
+          <a className="font-medium text-accent underline-offset-2 hover:underline" href={publicPath(`${exportBase}/docx?lang=${locale}`)} download>{c.exportWord}</a>
+        </div>
+      )}
       <Masthead report={report} index={index} now={now} />
       {/* 一条判据：读者能不能真的翻开这一期。以前这里数的是 `count`，而 `count` 不看条目还在不在——
           引注全部下架的那一期于是同一页上既写着报眼的「本期未出刊」，又印着一版导语、

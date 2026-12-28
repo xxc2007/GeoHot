@@ -28,6 +28,7 @@
     "step5:e2e": "node --env-file-if-exists=.env --env-file-if-exists=.env.step5 tooling/step5-e2e.ts",
     "typecheck": "tsc -p packages/contracts && tsc -p packages/backend && tsc -p apps/api && tsc -p apps/worker && tsc -p tests && tsc -p scripts && tsc -p tooling && npm run typecheck -w @aihot/web",
     "test": "node --test --test-concurrency=1 --test-timeout=120000 \"tests/*.test.ts\" \"scripts/*.test.ts\"",
+    "fonts:export": "node scripts/export/build-fonts.mjs",
     "smoke": "node --env-file-if-exists=.env scripts/smoke.ts"
   },
   "devDependencies": {
@@ -37,6 +38,7 @@
     "@types/turndown": "5.0.6",
     "embedded-postgres": "^17.10.0-beta.17",
     "opentype.js": "1.3.4",
+    "subset-font": "2.10.0",
     "typescript": "7.0.2"
   },
   "overrides": {

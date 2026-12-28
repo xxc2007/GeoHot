@@ -40,6 +40,8 @@ const zh = {
   copyLink: "复制链接",
   copySummary: "复制摘要",
   exportMarkdown: "导出 Markdown",
+  exportPdf: "导出 PDF",
+  exportWord: "导出 Word",
 
   /** 操作结果的两条 toast。 */
   toastCopied: "链接已复制",
@@ -141,6 +143,8 @@ const en: typeof zh = {
   copyLink: "Copy link",
   copySummary: "Copy summary",
   exportMarkdown: "Export Markdown",
+  exportPdf: "Export PDF",
+  exportWord: "Export Word",
 
   toastCopied: "Link copied",
   toastSummaryCopied: "Summary copied",

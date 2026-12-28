@@ -40,7 +40,7 @@ done
 
 # 六个常驻单元一个都不能少：api/web/worker/brain + 两条 workbuddy 桥。
 # 桥漏重启的后果不是 502，而是"跑着旧代码还 200"——比崩了更难查。
-UNITS=(geohot-brain geohot-api geohot-worker geohot-web geohot-workbuddy geohot-workbuddy-cn)
+UNITS=(geohot-brain geohot-api geohot-worker geohot-web geohot-workbuddy geohot-workbuddy-cn geohot-export)
 # 只有装了才重启：不是每台机器都跑桥（verify-deploy 也按这个口径判）。
 unit_list() { printf '%s ' "${UNITS[@]}"; }
 
@@ -541,7 +541,7 @@ if command -v curl >/dev/null 2>&1; then
 fi
 
 echo "== 启动日志（Node 弃用只在启动时出现，测试套件永远看不到）=="
-journalctl -u geohot-api -u geohot-worker -u geohot-web -u geohot-brain --since "-2 min" --no-pager \
+journalctl -u geohot-api -u geohot-worker -u geohot-web -u geohot-brain -u geohot-export --since "-2 min" --no-pager \
   | grep -iE "deprecat|error" | head -6 || echo "(no warnings)"
 
 echo "== 验收前：把定时器放回它原来的岗位 =="

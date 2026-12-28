@@ -611,9 +611,21 @@
 
 /* 日报是可以打印的报纸。没有这一段，打印稿会带上 180px 侧栏、手机上固定的底部标签栏、滚过就糊的
    吸顶筛选条，以及所有下沉色卡片底——纸面上全是灰块。 */
+@page {
+  size: A4;
+  margin: 14mm 13mm 15mm;
+}
 @media print {
   aside:has(nav[aria-label="主导航"]), nav[aria-label="底部导航"], button[aria-label="回到顶部"] { display: none !important; }
+  /* Interactive chrome and anything explicitly marked does not belong on paper: export links, sticky bars,
+     share/menu buttons, dialogs. Article body buttons never exist (HTML whitelist strips them). */
+  button, input, select, textarea, [role="menu"], [role="dialog"], [data-print="hide"], [data-print-hide] { display: none !important; }
+  main aside { display: none !important; }
   html, body { background: #fff !important; color: #000 !important; }
+  a { color: inherit !important; text-decoration: none !important; }
+  .prose a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 0.82em; color: #555; word-break: break-all; }
+  img, figure, blockquote, pre, table { break-inside: avoid; }
+  p, li { orphans: 2; widows: 2; }
   main { max-width: none !important; margin: 0 !important; padding: 0 !important; }
   /* A4 portrait is ~794 CSS px, under the site's 961px desktop breakpoint, so the phone layout is what
      prints and the real width cap sits on the inner wrapper, not on <main>. */

@@ -171,7 +171,7 @@ if command -v systemctl >/dev/null 2>&1; then
     # 0.03–0.14s）。所以「这台机器只做读者面」是一个合法且应当被验收承认的形态，但必须写在磁盘上，
     # 不能靠人记住——/etc/geohot/readers-only 在位时 worker 允许 inactive，且必须以 disabled 落定
     # （否则重启机器会自己把它拉起来，把读者面再打一次）。没有这个标记的机器照旧要求三单元全 active。
-    for u in geohot-api geohot-web; do
+    for u in geohot-api geohot-web geohot-export; do
       state=$(systemctl is-active "$u" 2>/dev/null || true)
       [[ "$state" == "active" ]] && ok "$u active" || bad "$u 状态=$state —— api/web 是读者面，必须 active（见 deploy/geohot/systemd/）"
     done

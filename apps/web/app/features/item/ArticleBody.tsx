@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type MouseEvent, type KeyboardEvent} from 'react';
 import {Lightbox} from '../../components/ui/Lightbox';
-import {enhanceBodyImages, type BodyPicture} from './body-images';
+import {enhanceBodyImages, markPrintNoise, type BodyPicture} from './body-images';
 
 export function ArticleBody({html}: {html: string}) {
   const root = useRef<HTMLDivElement>(null);
@@ -9,6 +9,7 @@ export function ArticleBody({html}: {html: string}) {
   const [index, setIndex] = useState<number | null>(null);
   useEffect(() => {
     if (!root.current) return;
+    markPrintNoise(root.current);
     const enhanced = enhanceBodyImages(root.current);
     gallery.current = enhanced;
     setImages(enhanced.images);

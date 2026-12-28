@@ -1,6 +1,31 @@
 {
-  "latestVersion": "2026-12-28T18:50",
+  "latestVersion": "2026-12-28T21:20",
   "releases": [
+    {
+      "date": "2026-12-28",
+      "time": "21:20",
+      "major": false,
+      "kind": "新增",
+      "title": "文章可导出 PDF 与 Word",
+      "body": [
+        "条目页与日报、周报、月报每期都能导出 PDF 与 Word：A4 版式、思源宋体嵌入、页眉页脚页码、可点的原文链接与二维码。",
+        "条目页「更多」加「导出 PDF / 导出 Word」，期次页头加「导出：PDF · Word」；摘要授权条目只导摘要并标注，撤稿或不可读返回 404。",
+        "打印样式同步改为 A4 并隐藏按钮与源站样板行；导出文件按内容指纹缓存在服务器，匿名可下、按 IP 限流，不记录读者身份。"
+      ],
+      "en": {
+        "title": "Articles can be exported as PDF and Word",
+        "body": [
+          "Item pages and every daily, weekly and monthly issue now export to PDF and Word: A4 layout, embedded Noto Serif SC, running headers, page numbers, clickable original links and a QR code.",
+          "Item pages add Export PDF and Export Word under More actions; report pages add Export: PDF · Word; summary-licence items export the summary only with a notice, and withdrawn or unreadable pages answer 404.",
+          "Print styles now use A4 and hide buttons and publisher boilerplate; exports are cached on the server by content fingerprint, downloadable anonymously, rate-limited per IP and record no reader identity."
+        ]
+      },
+      "tags": [
+        "export",
+        "web",
+        "api"
+      ]
+    },
     {
       "date": "2026-12-28",
       "time": "18:50",

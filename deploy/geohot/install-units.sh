@@ -68,6 +68,8 @@ emit_unit() {
 #   才退回下面的生成路线，并且明说退回来的是没有加固块的那一份。
 TEMPLATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/systemd"
 ALL_UNITS=(geohot-brain.service geohot-api.service geohot-worker.service geohot-web.service
+           # 2026-12-28：PDF/DOCX 导出排版服务（回环 3100，单并发、低优先级，MemoryMax 320M）。
+           geohot-export.service
            geohot-workbuddy.service geohot-workbuddy-cn.service geohot-archive.service geohot-archive.timer
            # 2026-11-04 补登：这三条只活在过去的工作流注释里，机器上装着、仓库里没有，照仓库恢复不出这台机器。
            geohot-liveness.service geohot-liveness.timer

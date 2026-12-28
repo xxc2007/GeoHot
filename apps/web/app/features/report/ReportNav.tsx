@@ -134,7 +134,7 @@ export function ReportPhoneNav({ kind, index, current, today, now }: { kind: Rep
     // To xl now, not to lg: with the archive column starting at xl, a 961–1279px window needs this row as
     // its only way between issues. `lg:max-w-[560px]` keeps the `fill` track from spreading three pills
     // across a whole broadsheet column.
-    <div className="pt-3 xl:hidden lg:max-w-[560px]">
+    <div data-print="hide" className="pt-3 xl:hidden lg:max-w-[560px]">
       <PillTabs layoutId="report-kind-phone" label={c.switchAria} active={kind} items={KINDS.map((k) => ({ key: k, label: c.kind[k], to: localeAppPath(KIND_PATH[k], locale) }))} />
       {recent.length > 0 && (
         <div className="scrollbar-none -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
