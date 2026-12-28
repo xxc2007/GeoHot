@@ -1,0 +1,54 @@
+# /etc/systemd/system/geohot-export.service
+# GEOHOT 导出排版服务（PDF / DOCX）。代码依据：apps/api/src/export-service.ts 监听
+#   EXPORT_SERVICE_HOST(缺省 127.0.0.1):EXPORT_SERVICE_PORT(缺省 3100)。
+# 它独立于 geohot-api：pdfkit + 思源宋体子集 + docx 渲染一次导出峰值约 240–300 MB，塞进 256–320 MB 的
+# API 进程会把读者面一起拖死；这里用单独的 cgroup、单并发队列、Nice 15 / CPUQuota 50% / OOMScoreAdjust 500，
+# 只在本机回环上接 API 的缓存未命中请求，生成结果写入 .data/exports（与 API 共读）。
+# 没有它时：缓存命中的导出照常下载；未命中的请求返回 503（API 不会在进程内兜底渲染）。
+[Unit]
+Description=GEOHOT export renderer (PDF/DOCX, 127.0.0.1:3100, single-slot)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=geohot
+Group=geohot
+WorkingDirectory=/opt/geohot/app
+EnvironmentFile=/opt/geohot/app/.env
+Environment=NODE_ENV=production
+Environment=AIHOT_ENVIRONMENT=production
+Environment=EXPORT_SERVICE_HOST=127.0.0.1
+Environment=EXPORT_SERVICE_PORT=3100
+Environment=HOME=/opt/geohot
+Environment=TZ=Asia/Shanghai
+# 限定 V8 老生代，让渲染期间的垃圾回收在触到 MemoryHigh 之前先发生；外部 buffer 峰值由 Swap 吸收。
+Environment="NODE_OPTIONS=--max-old-space-size=176 --max-semi-space-size=4"
+Environment=MALLOC_ARENA_MAX=2
+# 891 MB 机器的读者面底线：只杀自己、且可换出；空闲 10 分钟后 systemd 仍会常驻（依赖缓存目录的工作由它做 sweep）。
+MemoryHigh=288M
+MemoryMax=320M
+MemorySwapMax=512M
+CPUQuota=50%
+Nice=15
+OOMScoreAdjust=500
+ExecStart=/usr/bin/node --env-file=.env apps/api/src/export-service.ts
+Restart=on-failure
+RestartSec=5
+# 导出是单请求同步工作，最长一个任务 25 s（EXPORT_JOB_TIMEOUT_MS）；停机 30 s 足够让当前渲染放弃并退出。
+TimeoutStopSec=30
+
+# 加固：只绑 127.0.0.1，不需要任何特权；与 geohot-api 同一套（不限制网络命名空间，因为要连本机 Postgres 与取图出口）。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/geohot/app/.data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -175,6 +175,14 @@ if command -v systemctl >/dev/null 2>&1; then
       state=$(systemctl is-active "$u" 2>/dev/null || true)
       [[ "$state" == "active" ]] && ok "$u active" || bad "$u 状态=$state —— api/web 是读者面，必须 active（见 deploy/geohot/systemd/）"
     done
+    # 导出排版服务（2026-12-28）：部署会把 geohot-export.service 铺到 /etc/systemd/system，
+    # 装了就必须 active —— 它不在时只有未命中的导出请求会 503（缓存命中的下载照常）。判据按"装了才判"，
+    # 与 workbuddy 桥同一口径：没装这一单元的旧机器不因此判红。
+    if [[ -n "$(systemctl list-unit-files geohot-export.service --no-legend 2>/dev/null)" ]]; then
+      state=$(systemctl is-active geohot-export 2>/dev/null || true)
+      [[ "$state" == "active" ]] && ok "geohot-export active" \
+        || bad "geohot-export 状态=$state —— 导出排版服务未运行，未命中的 PDF/Word 导出会 503（见 docs/export.md）"
+    fi
     reader_only=""
     if sudo -n test -f /etc/geohot/readers-only 2>/dev/null; then reader_only=1; fi
     worker_state=$(systemctl is-active geohot-worker 2>/dev/null || true)

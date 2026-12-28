@@ -23,9 +23,10 @@
   （改前备份在 `/opt/geohot/backups/robots.root.*.bak`）。robots.txt 是**按主机**读的——`/geohot/robots.txt`
   那份对爬虫不作数，所以这一行只能待在根文件里；介绍站以后重新部署 `robots.txt` 时要带上它，否则会再次静默失联。
 - 常驻单元按装机清单核对 `active`（verify-deploy.sh 第 2 节）：`geohot-api`(3001) ·
-  `geohot-worker` · `geohot-web`(3000) 三个无条件必备，`geohot-workbuddy`(3065) · `geohot-workbuddy-cn`(3066)
-  装了才要求 active，只监听 `127.0.0.1`，每个都带 `MemoryMax`
-  （160/200/240/320/200/200 MB），OOM 只会杀自己。
+  `geohot-worker` · `geohot-web`(3000) · `geohot-export`(3100，PDF/DOCX 导出排版，单并发、Nice 15、
+  MemoryMax 320M；缺了它只影响未命中的导出请求返回 503，见 docs/export.md) 无条件必备，
+  `geohot-workbuddy`(3065) · `geohot-workbuddy-cn`(3066) 装了才要求 active，只监听 `127.0.0.1`，
+  每个都带 `MemoryMax`（160/200/240/320/200/200/320 MB），OOM 只会杀自己。
   **`geohot-brain`(3055) 的判据是"开机自启了才要求 active"**：本机自 2026-10-21 起 inactive 且
   unit disabled，是有意状态——判定改走 `LLM_BASE_URL`（`https://apihub.agnes-ai.com/v1`）网关，
   backend 不再有活跃的 3055 stub 消费者（`provenance.ts` 只解析历史回执里的 `usage.brain` 块；

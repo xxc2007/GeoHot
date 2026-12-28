@@ -110,7 +110,7 @@ function ReadingProgress() {
       window.removeEventListener("resize", schedule);
     };
   }, []);
-  return <div ref={ref} aria-hidden="true" className="fixed inset-x-0 top-0 z-50 h-[2px] origin-left scale-x-0 bg-accent transition-transform duration-150 ease-out" />;
+  return <div ref={ref} aria-hidden="true" data-print="hide" className="fixed inset-x-0 top-0 z-50 h-[2px] origin-left scale-x-0 bg-accent transition-transform duration-150 ease-out" />;
 }
 
 function hostOf(url: string): string {
@@ -377,6 +377,12 @@ export default function ItemPage() {
               {c.exportMarkdown}
             </MenuItem>
           )}
+          <MenuItem icon={<IconDownload size={15} />} href={publicPath(`/api/site/items/${encodeURIComponent(item.id)}/export/pdf?lang=${locale}`)} download onSelect={close}>
+            {c.exportPdf}
+          </MenuItem>
+          <MenuItem icon={<IconDownload size={15} />} href={publicPath(`/api/site/items/${encodeURIComponent(item.id)}/export/docx?lang=${locale}`)} download onSelect={close}>
+            {c.exportWord}
+          </MenuItem>
         </>
       )}
     </Menu>
@@ -497,7 +503,7 @@ export default function ItemPage() {
       {item.body && <ReadingProgress />}
 
       {/* Phones: a sticky bar with back, 目录, 收藏, the original, share and more. Desktop puts these in the rails. */}
-      <div className="sticky top-0 z-30 -mx-4 flex h-12 items-center gap-1.5 border-b border-line-soft bg-bg/95 px-4 backdrop-blur lg:hidden">
+      <div data-print="hide" className="sticky top-0 z-30 -mx-4 flex h-12 items-center gap-1.5 border-b border-line-soft bg-bg/95 px-4 backdrop-blur lg:hidden">
         {backButton}
         <span className="flex-1" />
         {showOutline && (

@@ -35,3 +35,13 @@ export function enhanceBodyImages(root: ParentNode) {
     },
   };
 }
+
+/** Boilerplate bars copied from a publisher's page (print/close controls, date + 来源 line) — hidden on paper. */
+const PRINT_NOISE = /【\s*打印\s*】|【\s*关闭\s*】|【\s*大\s*中\s*小\s*】|^\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*来源[：:]/;
+
+export function markPrintNoise(root: ParentNode): void {
+  for (const p of root.querySelectorAll<HTMLElement>("p")) {
+    const text = (p.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    if (PRINT_NOISE.test(text)) p.setAttribute("data-print-hide", "");
+  }
+}

@@ -44,6 +44,10 @@ const zh = {
   /** 报眼：期号行与「约 N 分钟读完」。 */
   issueNo: (n: number) => `第 ${n} 期`,
   minutesRead: (n: number) => `约 ${n} 分钟读完`,
+  /** 期次页头的导出入口（PDF / Word 下载）。 */
+  exportLead: "导出：",
+  exportPdf: "PDF",
+  exportWord: "Word",
 
   /** 报头的日期块（dateMark / dateLine 组合用）。 */
   dailyTop: (y: string, m: number) => `${y} 年 ${m} 月`,
@@ -159,6 +163,9 @@ const en: typeof zh = {
   motto: { daily: "Geography · Daily highlights", weekly: "Geography · Weekly review", monthly: "Geography · Monthly roundup" },
   issueNo: (n) => `Issue ${n}`,
   minutesRead: (n) => `${n} min read`,
+  exportLead: "Export: ",
+  exportPdf: "PDF",
+  exportWord: "Word",
 
   dailyTop: (y, m) => `${MONTHS_EN_FULL[m - 1]} ${y}`,
   weekTop: (y, w) => `Week ${w}, ${y}`,

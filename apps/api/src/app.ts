@@ -9,6 +9,7 @@ import { dbHealthProbe, HealthProbeError, type HealthReason } from "@aihot/backe
 import { registerSite } from "./routes/site.ts";
 import { registerLeaderboard } from "./routes/leaderboard.ts";
 import { registerOg } from "./routes/og.ts";
+import { registerExport } from "./routes/export.ts";
 import { registerAdminAuth } from "./routes/admin-auth.ts";
 import { registerAccount } from "./routes/account.ts";
 import { registerAdmin } from "./routes/admin.ts";
@@ -134,6 +135,7 @@ await app.register(rateLimit, {
   });
 
   registerSite(app);
+  registerExport(app);
   if (FEATURES.leaderboard) registerLeaderboard(app);
   registerOg(app);
   registerAdminAuth(app);

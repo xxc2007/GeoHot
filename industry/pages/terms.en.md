@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 10.0.1 (numbered with the site changelog) |
+| 版本 | 10.0.2 (numbered with the site changelog) |
 | 生效日期 | The site has run publicly as described on this page since 2026-10-01 |
 | 运营主体 | Maintainer Xiong Xinchen (individually operated) |
 | 备案号 | To be filled in once the maintainer's filing application is approved |
@@ -53,6 +53,7 @@ Unverified rumors never reach the selection; for claims like "this place will si
 ## 4. Linking and redistribution
 
 - Always welcome: personal reading and study; citation in classroom teaching and research; sharing links to the site's item pages with others; quoting a sentence or two of an on-site summary in your own writing, credited to GEOHOT with the link to the original being quoted.
+- PDF / Word files exported from this site are for personal reading, study and archiving, and may be cited with credit like the pages themselves; the summaries, scores, event merges and daily-brief arrangement in an export remain subject to the licence boundaries above, and an export does not license reuse of the original full text (summary-licence items contain only the headline and summary).
 - Require the maintainer's prior written consent: using the site's summaries, scores, event merges or daily-brief content in commercial products, paid services, training datasets or LLM corpora; bulk crawling, whole-site mirroring, systematic redistribution; publishing content in the name of this site or an official agency in any form (including labeling an on-site summary as "issued by such-and-such network").
 - The quotation permission the site gives you does not extend to the original itself. For full-text reuse, get authorization from the original source; the site has no power to license it for you, and it will not assert rights with the source on your behalf.
 - Automated access must follow `/robots.txt`: `/api/v1/` and `/api/mcp` may be crawled; `/api/`, `/admin/`, `/starred` and `/feedback` may not. Responses carry ETag, `Cache-Control` and, for RSS, `ttl` (minutes) — poll with conditional requests (`If-None-Match`) at the pace those values describe, not with high-frequency full pulls.
