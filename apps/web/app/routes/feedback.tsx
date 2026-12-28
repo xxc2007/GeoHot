@@ -257,7 +257,16 @@ export default function FeedbackPage() {
             <div className="mt-3">
               {shot ? (
                 <div className="flex items-center gap-3.5 rounded-card border border-line-soft bg-bg-sunk/50 p-3">
-                  {shotSrc && <img src={shotSrc} alt={c.shotPreviewAlt} className="h-16 w-24 shrink-0 rounded-control border border-line bg-surface object-cover" />}
+                  {shotSrc && (
+                    <div
+                      role="img"
+                      aria-label={c.shotPreviewAlt}
+                      className="h-16 w-24 shrink-0 rounded-control border border-line bg-surface bg-cover bg-center"
+                      // The blob URL is drawn as a CSS background, never as an HTML attribute; safeBlobSrc
+                      // still whitelists the blob: scheme.
+                      style={{ backgroundImage: `url(${JSON.stringify(shotSrc)})` }}
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13px] font-medium text-ink-2">{shot.file.name}</div>
                     <div className="mono mt-0.5 text-[11.5px] text-ink-4">{(shot.file.size / 1024 / 1024).toFixed(2)} MB</div>

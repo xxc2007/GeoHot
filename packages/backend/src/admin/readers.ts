@@ -2,6 +2,7 @@
 // here, and — opened on one account — that account's item-level saved list, read list and reported
 // browsing history. Read-only: this module never writes, and anonymous readers never produce any of
 // these rows. The privacy notice describes exactly this.
+import { UUID_PATTERN } from "@aihot/contracts/taxonomy";
 import { adminReadOrBusy } from "./admin-read.ts";
 
 export interface ReaderRow {
@@ -19,7 +20,6 @@ export interface ReaderRow {
   sessions: number;
 }
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const READER_PAGE_SIZE = 100;
 
 /** One page of a single reader's item-level lists: saved, read, or reported browsing history. */
@@ -117,7 +117,7 @@ export async function readerDetail(id: string, f: { tab?: unknown; page?: number
              COALESCE((e.value->'v'->>'aiSelected')::boolean, false) AS ai_selected
       FROM reader_account_data d, jsonb_each(COALESCE(d.doc->'stars', '{}'::jsonb)) e
       WHERE d.account_id = ${id} AND e.value->'v' <> 'null'::jsonb
-      ORDER BY (e.value->>'t')::float8 DESC NULLS LAST
+      ORDER BY (e.value->>'t')::float8 DESC NULLS LAST, id
       LIMIT ${limit} OFFSET ${offset}` : [];
     const read = tab === "read" ? await db<ReaderReadRow[]>`
       SELECT e.key AS id, (e.value->>'t')::float8 AS at,
@@ -126,7 +126,7 @@ export async function readerDetail(id: string, f: { tab?: unknown; page?: number
       LEFT JOIN publications p ON p.article_id = e.key
       LEFT JOIN sources s ON s.id = p.source_id
       WHERE d.account_id = ${id} AND e.value->'v' = 'true'::jsonb
-      ORDER BY at DESC NULLS LAST
+      ORDER BY at DESC NULLS LAST, id
       LIMIT ${limit} OFFSET ${offset}` : [];
     const history = tab === "history" ? await db<ReaderHistoryRow[]>`
       SELECT h.article_id AS id, h.first_opened_at, h.last_opened_at, h.visits,
@@ -135,7 +135,7 @@ export async function readerDetail(id: string, f: { tab?: unknown; page?: number
       LEFT JOIN publications p ON p.article_id = h.article_id
       LEFT JOIN sources s ON s.id = p.source_id
       WHERE h.account_id = ${id}
-      ORDER BY h.last_opened_at DESC
+      ORDER BY h.last_opened_at DESC, h.article_id
       LIMIT ${limit} OFFSET ${offset}` : [];
     const active: Array<ReaderStarRow | ReaderReadRow | ReaderHistoryRow> =
       tab === "stars" ? stars : tab === "read" ? read : history;
