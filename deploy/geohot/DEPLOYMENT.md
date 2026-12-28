@@ -115,6 +115,10 @@ sudo journalctl -u geohot-web -n 3                                              
 4. **nginx**：把 `geohot.nginx.conf片段` 注入 `xxc2007.me` 的每个 server 块，`nginx -t` 通过后 `reload`。
    四条硬约束（`^~`、不剥前缀、两个监听都要、每一处 `/geohot` 必须等于构建期 `GEOHOT_BASE_PATH`）写在该片段头部，
    前三条都是**页面 200 而静态资源 404** 这类静默故障，只看状态码发现不了。
+   若启用导出功能（geohot-export），再把 `deploy/geohot/nginx/geohot-export-location.conf` 放到
+   `/etc/nginx/snippets/geohot-export-location.conf`，并在 `xxc2007.me` 的 `:80` 与 `:443` 两个 server 块里
+   `include` 它（server 作用域、`location ^~ /geohot` 之前）：主 location 的 `proxy_cache` 会把导出接口的
+   `If-None-Match` 吞掉，导致公网永远 200（详见 `docs/export.md`）。以后 `deploy.sh` 会自动同步该 snippet。
 
 ## 曾经猜错的地方（留档，免得下次再猜）
 
