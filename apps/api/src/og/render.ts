@@ -208,13 +208,27 @@ export function geoBand(opts: { width: number; color: string; kicker: string; ba
 
 const LEFT_TEXT_WIDTH = LEFT_WIDTH - 72 - 48; // 896px: 72px safe margin left, 48px gutter before the band
 
-/** Headline size + line budget by headline length so the block always clears the footer inside 630px. */
+/**
+ * Headline sizes in descending order, each with the line budget that keeps the block clear of the footer
+ * inside 630px. The largest step whose budget holds the whole headline wins, so a title is ellipsised only
+ * when even the smallest step runs out of room (the old length tiers cut a 23-character title at 76 px while
+ * the lower half of the card stayed empty).
+ */
+const HEADLINE_STEPS: ReadonlyArray<{ size: number; maxLines: number }> = [
+  { size: 88, maxLines: 2 },
+  { size: 76, maxLines: 2 },
+  { size: 64, maxLines: 3 },
+  { size: 56, maxLines: 3 },
+  { size: 50, maxLines: 4 },
+];
+
 export function headlinePlan(rawTitle: string): { title: string; len: number; size: number; maxLines: number } {
-  const len = [...rawTitle.replace(/\s+/g, " ").trim()].length;
-  const size = len <= 16 ? 88 : len <= 26 ? 76 : len <= 38 ? 64 : len <= 44 ? 56 : 50;
-  const maxLines = size >= 76 ? 2 : size >= 56 ? 3 : 4;
-  const title = clampToBox(rawTitle, size, LEFT_TEXT_WIDTH, maxLines);
-  return { title, len, size, maxLines };
+  const clean = rawTitle.replace(/\s+/g, " ").trim();
+  const len = [...clean].length;
+  const fit = HEADLINE_STEPS.find((step) => clampToBox(clean, step.size, LEFT_TEXT_WIDTH, step.maxLines) === clean);
+  const step = fit ?? HEADLINE_STEPS[HEADLINE_STEPS.length - 1]!;
+  const title = fit ? clean : clampToBox(clean, step.size, LEFT_TEXT_WIDTH, step.maxLines);
+  return { title, len, size: step.size, maxLines: step.maxLines };
 }
 
 async function tree(card: OgCard): Promise<Node> {

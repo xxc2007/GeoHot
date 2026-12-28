@@ -1,6 +1,30 @@
 {
-  "latestVersion": "2026-12-28T01:35",
+  "latestVersion": "2026-12-28T02:40",
   "releases": [
+    {
+      "date": "2026-12-28",
+      "time": "02:40",
+      "major": false,
+      "kind": "优化",
+      "title": "分享卡片标题：先放得下，再谈截断",
+      "body": [
+        "链接预览卡的标题改成先找能把整条标题完整放下的最大字号，只有最小字号也放不下才截断；二十余字的中文标题不会再被砍掉后半句、卡片下半部也不再空出一大片。",
+        "字号之间仍按两到四行控制行预算，放大后的标题不会压到底部的来源行。",
+        "模板版本升到 og-2026-12-28.1，网页分享图地址与接口缓存一并失效刷新。"
+      ],
+      "en": {
+        "title": "Share-card headlines: fit the whole title before cutting it",
+        "body": [
+          "Link-preview headlines now use the largest type size that holds the entire title on its line budget; a headline is ellipsised only when even the smallest size runs out of room, so a twenty-odd-character Chinese title is no longer cut in half with the lower half of the card left empty.",
+          "Line budgets still step from two to four lines by size, so a larger headline never collides with the source line at the bottom.",
+          "The template version is now og-2026-12-28.1, which expires both the web share-image URL and the API cache."
+        ]
+      },
+      "tags": [
+        "poster",
+        "web"
+      ]
+    },
     {
       "date": "2026-12-28",
       "time": "01:35",

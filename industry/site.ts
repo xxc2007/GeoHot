@@ -66,7 +66,7 @@ export const SITE = {
  * 分享卡片模板版本。网页把值拼到 og:image 的 `?v=` 上，改版时旧 CDN 缓存会因 URL 变化自动失效；
  * API 的 OG_TEMPLATE_VERSION 直接读它，保证两边永远一致。
  */
-export const SHARE_CARD_VERSION = "og-2026-12-27.4";
+export const SHARE_CARD_VERSION = "og-2026-12-28.1";
 
 /**
  * 英文界面（/en 前缀页）的站点文案。品牌仍叫 GEOHOT；上面的中文导出一律不动。
