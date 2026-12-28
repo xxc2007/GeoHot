@@ -33,7 +33,7 @@ test("clampToBox budgets visual width (not raw characters), ends with one ellips
   assert.equal(clampToBox("短标题", 88, 896, 2), "短标题");
 });
 
-test("headlinePlan scales the display type down with length and clamps to its line budget", () => {
+test("headlinePlan keeps the whole headline at the largest step that fits, and clamps only past the last step", () => {
   const short = headlinePlan("值得关注的地理动态");
   assert.equal(short.size, 88);
   const mid = headlinePlan("日韩与欧盟反对美国《出口管制现代化法》收紧对华芯片限制");
@@ -45,6 +45,19 @@ test("headlinePlan scales the display type down with length and clamps to its li
   assert.ok(long.title.endsWith("…") || textWidthPx(long.title, long.size) <= 896 * long.maxLines);
   assert.ok(long.title.length > 12);
   assert.ok(short.title.length > 0 && mid.title.length > 0);
+  // 24-character headline: the old length tiers chose 76 px / 2 lines and cut it; fit-first drops one step so
+  // every character survives and the shortened block still clears the footer.
+  const filled = headlinePlan("祁连山冻土区形变监测网建成并首次发布年度数据公报");
+  assert.equal(filled.len, 24);
+  assert.equal(filled.title, "祁连山冻土区形变监测网建成并首次发布年度数据公报");
+  assert.equal(filled.size, 64);
+  assert.equal(filled.maxLines, 3);
+  // Only a headline that overflows the 50 px / four-line step is ellipsised, and it stays inside the budget.
+  const overflow = headlinePlan("跨境河流上游新建七座水电站的联合调度方案".repeat(5));
+  assert.equal(overflow.size, 50);
+  assert.equal(overflow.maxLines, 4);
+  assert.ok(overflow.title.endsWith("…"));
+  assert.ok(textWidthPx(overflow.title, overflow.size) <= 896 * overflow.maxLines);
 });
 
 test("long-poster header picks a title size that avoids a one-character widow", () => {
@@ -67,7 +80,7 @@ test("band colours stay in the editorial palette and CJK detection is reliable",
 
 test("editorial OG cards render 1200×630 PNGs; content changes bust the ETag", async () => {
   assert.equal(OG_TEMPLATE_VERSION, SHARE_CARD_VERSION);
-  assert.ok(OG_TEMPLATE_VERSION.startsWith("og-2026-12-27"));
+  assert.ok(OG_TEMPLATE_VERSION.startsWith("og-2026-12-28"));
   const card = {
     kicker: "自然地理",
     title: "Ellemieke Van Kints, NASA Ames Computer Vision Researcher Behind LUMEN and CORNN Terrain-Mapping Projects",
