@@ -4,16 +4,20 @@
 // merged entry by entry with the cloud document (newest change wins, removals carry a timestamp),
 // so a first sign-in or a second device never drops existing data.
 import { useSyncExternalStore } from "react";
-import type { AccountPurpose, ReaderAccount } from "@aihot/contracts/account";
-import { ACCOUNT_DOC_COLLECTIONS } from "@aihot/contracts/account";
+import { ACCOUNT_DOC_COLLECTIONS, DEFAULT_AVATAR, type AccountPurpose, type ReaderAccount } from "@aihot/contracts/account";
 import { publicPath } from "./public-path.ts";
 import {
   applySyncedLocal,
+  clearHistory,
+  getAvatar,
+  getHistory,
+  getNickname,
   getReadIds,
   getStarred,
   getThemePreference,
   getTimelineOrder,
   resolvedTheme,
+  subscribeHistory,
   subscribeLocalData,
 } from "./local-state.ts";
 import {
@@ -126,6 +130,7 @@ let applying = false;
 let inFlight: Promise<void> | null = null;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let unsubLocal: (() => void) | null = null;
+let unsubHistory: (() => void) | null = null;
 
 const SERVER_VIEW: AccountView = {
   ready: false,
@@ -237,7 +242,7 @@ function localReaderData(): LocalReaderData {
   return {
     stars: getStarred() as unknown as LocalReaderData["stars"],
     read: getReadIds(),
-    prefs: { theme: getThemePreference(), timelineOrder: getTimelineOrder() },
+    prefs: { theme: getThemePreference(), timelineOrder: getTimelineOrder(), nickname: getNickname(), avatar: getAvatar() },
   };
 }
 
@@ -342,6 +347,7 @@ function markSignedOut(): void {
     stored.out = true;
     saveStored(stored);
   }
+  resetHistoryState();
   state.status = "idle";
   state.error = null;
   state.retryAt = null;
@@ -474,6 +480,102 @@ export function syncNow(): Promise<void> {
   return inFlight;
 }
 
+// --- browsing history reported by signed-in readers ------------------------------------------
+// Anonymous browsing never reaches the server: every function here returns before the fetch when
+// there is no signed-in account. The server keeps item ids, open times and visit counts for 90 days
+// and at most 500 rows per account; reading seconds, the per-day buckets and the list snapshot stay
+// in this browser. Reporting is best effort — a failure never surfaces as a sync error.
+const HISTORY_REPORT_SIZE = 200;
+const HISTORY_REPORT_DEBOUNCE_MS = 1500;
+
+let historyTimer: ReturnType<typeof setTimeout> | null = null;
+let historyInFlight = false;
+let historyAgain = false;
+/** What the last successful report carried, per item, so reading seconds do not trigger a resend. */
+const historySent = new Map<string, string>();
+
+/** Forget what was reported to the previous account (sign-out, account switch, delete). */
+function resetHistoryState(): void {
+  historySent.clear();
+  if (historyTimer !== null) {
+    clearTimeout(historyTimer);
+    historyTimer = null;
+  }
+}
+
+function signedInAccount(): StoredAccount | null {
+  const stored = state.stored;
+  return stored && !stored.out ? stored : null;
+}
+
+function historyKey(item: { first: number; last: number; visits: number }): string {
+  return `${item.first}|${item.last}|${item.visits}`;
+}
+
+/** The newest opened items this browser holds, capped to what one report may carry. */
+function historyItems(): Array<{ id: string; first: number; last: number; visits: number }> {
+  return getHistory()
+    .slice(0, HISTORY_REPORT_SIZE)
+    .map((item) => ({ id: item.id, first: item.firstOpenedAt, last: item.lastOpenedAt, visits: item.visits }));
+}
+
+async function postHistory(payload: Record<string, unknown>): Promise<boolean> {
+  if (!signedInAccount()) return false;
+  try {
+    await api("/history", { method: "POST", body: payload });
+    return true;
+  } catch (error) {
+    if (error instanceof AccountApiError && error.status === 401) markSignedOut();
+    return false;
+  }
+}
+
+function flushHistory(): void {
+  const account = signedInAccount();
+  if (!account) return;
+  if (historyInFlight) {
+    historyAgain = true;
+    return;
+  }
+  const items = historyItems();
+  const changed = items.filter((item) => historySent.get(item.id) !== historyKey(item));
+  if (!changed.length) return;
+  historyInFlight = true;
+  void postHistory({ items: changed }).then((sent) => {
+    if (sent && signedInAccount()?.account === account.account) {
+      for (const item of changed) historySent.set(item.id, historyKey(item));
+    }
+  }).finally(() => {
+    historyInFlight = false;
+    if (historyAgain) {
+      historyAgain = false;
+      flushHistory();
+    }
+  });
+}
+
+/** Queue a report of the local browsing entries that changed; signed-in readers only. */
+export function reportHistory(): void {
+  if (typeof window === "undefined" || !signedInAccount()) return;
+  if (historyTimer !== null) clearTimeout(historyTimer);
+  historyTimer = setTimeout(() => {
+    historyTimer = null;
+    flushHistory();
+  }, HISTORY_REPORT_DEBOUNCE_MS);
+}
+
+/** The reader removed one entry on this device: drop the same row from the account copy. */
+export async function reportHistoryRemove(id: string): Promise<void> {
+  if (typeof window === "undefined" || !signedInAccount()) return;
+  if (await postHistory({ remove: [id] })) historySent.delete(id);
+}
+
+/** The reader cleared the local list: clear the account copy too. */
+export async function reportHistoryClear(): Promise<void> {
+  if (typeof window === "undefined" || !signedInAccount()) return;
+  if (await postHistory({ clear: true })) historySent.clear();
+}
+
 async function refreshOptions(): Promise<void> {
   try {
     const res = await api("/options");
@@ -500,6 +602,7 @@ export function initAccount(): void {
   state.cached = loadCached();
   notify();
   unsubLocal = subscribeLocalData(onLocalDataChanged);
+  unsubHistory = subscribeHistory(reportHistory);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") wake(STALE_SYNC_MS);
   });
@@ -512,6 +615,7 @@ export function initAccount(): void {
     recordLocalChanges();
     notify();
     void syncNow();
+    reportHistory();
   }
 }
 
@@ -519,8 +623,12 @@ export function initAccount(): void {
 export function stopAccountForTests(): void {
   unsubLocal?.();
   unsubLocal = null;
+  unsubHistory?.();
+  unsubHistory = null;
   if (syncTimer !== null) clearTimeout(syncTimer);
   syncTimer = null;
+  if (historyTimer !== null) clearTimeout(historyTimer);
+  historyTimer = null;
   initialized = false;
 }
 
@@ -558,6 +666,8 @@ function initializeLogin(account: ReaderAccount, previous: StoredAccount | null)
   for (const id of local.read) stamps.read![id] = now;
   if (local.prefs.theme !== null) stamps.prefs!.theme = now;
   if (local.prefs.timelineOrder !== "desc") stamps.prefs!.timelineOrder = now;
+  if (local.prefs.nickname) stamps.prefs!.nickname = now;
+  if (local.prefs.avatar && local.prefs.avatar !== DEFAULT_AVATAR) stamps.prefs!.avatar = now;
   const stored: StoredAccount = { v: 1, account: account.id, email: account.email, rev: 0, fp: fps, stamps, syncedAt: null };
   state.stored = stored;
   state.cached = null;
@@ -574,12 +684,15 @@ export async function verifyAccountCode(email: string, code: string): Promise<vo
   const previous = state.stored;
   if (previous && previous.account !== account.id) {
     // A different account's synced data is on this device: do not carry it into the new account.
+    // Browsing history is account-linked too now, so the previous account's list is cleared as well.
     applying = true;
     try {
       await applySyncedLocal({ stars: [], read: [] });
+      await clearHistory();
     } finally {
       applying = false;
     }
+    resetHistoryState();
     state.cached = null;
     writeJson(DOC_KEY, null);
     initializeLogin(account, null);
@@ -591,6 +704,7 @@ export async function verifyAccountCode(email: string, code: string): Promise<vo
   state.retryAt = null;
   notify();
   await syncNow();
+  reportHistory();
 }
 
 export async function logoutAccount(): Promise<"done" | "unsent"> {
@@ -610,6 +724,7 @@ export async function logoutAccount(): Promise<"done" | "unsent"> {
     live.out = true;
     saveStored(live);
   }
+  resetHistoryState();
   setSyncState("idle", null, null);
   return "done";
 }
@@ -629,6 +744,7 @@ export async function confirmAccountAction(purpose: "logout-all" | "delete", ema
     writeJson(STATE_KEY, null);
     writeJson(DOC_KEY, null);
   }
+  resetHistoryState();
   setSyncState("idle", null, null);
 }
 

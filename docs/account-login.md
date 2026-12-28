@@ -1,6 +1,6 @@
 # 读者账号：邮箱 + 6 位验证码登录与跨设备同步（2026-12-27）
 
-本文记录 GEOHOT 新增的**可选**读者账号功能：邮箱 + 6 位数字验证码登录，登录后把收藏、已读与偏好（深浅色主题、事件页时间线排序）同步到读者登录的每台设备。不登录时网站照常使用，所有本地数据仍只保存在读者自己的浏览器里。
+本文记录 GEOHOT 新增的**可选**读者账号功能：邮箱 + 6 位数字验证码登录，登录后把收藏、已读与偏好（深浅色主题、事件页时间线排序、昵称与内置头像）同步到读者登录的每台设备，并上报登录状态下打开的条目与时间（浏览记录，见第 7 节）。不登录时网站照常使用，所有本地数据仍只保存在读者自己的浏览器里，匿名读者的浏览记录不会产生任何上行请求。
 
 ## 1. 上游调研与取舍
 
@@ -44,12 +44,13 @@
 - `tests/account-routes.test.ts`：HTTP 路由、同源校验、Cookie 属性（含生产子路径 `/geohot` + `Secure`）、ETag/304、冲突、退出。
 - `apps/web/tests/account-doc.test.ts`：合并策略（云端独有保留、本地独有的上传、最新修改胜出、删除时间戳、已读并集、偏好冲突、同时间确定性、异常数据丢弃、指纹检测）。
 
-## 3. 数据库迁移（0133_reader_accounts.sql）
+## 3. 数据库迁移（0133_reader_accounts.sql / 0134_reader_history.sql）
 
 - `reader_accounts`：`id uuid`（默认 `gen_random_uuid()`）、`email`（小写、唯一）、`created_at`、`last_login_at`。
 - `reader_login_codes`：`email / purpose(login|logout-all|delete) / code_hash / expires_at / attempts / consumed_at / created_at / ip_hash`；索引 `(email,purpose,id desc)`、`created_at`、`(ip_hash,created_at)`。只存验证码的 HMAC-SHA256，不存明文；`ip_hash` 是带密钥的 HMAC 前 32 位十六进制，不存明文 IP。
 - `reader_sessions`：`id_hash`（会话令牌的 SHA-256，唯一）、`account_id`（级联删除）、`user_agent`（截断 300 字符）、`created_at / last_seen_at / expires_at`。
 - `reader_account_data`：`account_id` 主键（级联删除）、`revision bigint`、`doc jsonb`、`bytes`、`updated_at`。
+- `reader_history`（0134）：`account_id uuid`（引用 `reader_accounts`，级联删除）、`article_id text`、`first_opened_at` / `last_opened_at timestamptz`、`visits integer`（1–100000），主键 `(account_id, article_id)`，索引 `(account_id, last_opened_at DESC)` 与 `(last_opened_at)`；`article_id` 故意不加外键，条目下架或删除后行仍保留。
 
 所有表都向后兼容增量（`CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`），不修改旧表。
 
@@ -67,6 +68,7 @@
 | `POST /delete` | `{ email, code }`（purpose=`delete`）→ 删除账号、同步数据、会话与该邮箱验证码记录，204 |
 | `GET /data` | 需登录 Cookie + `x-reader-account`；返回 `{ revision, doc }`；支持 `If-None-Match: "<account>:<revision>"` → 304 |
 | `PUT /data` | `{ base, doc }` → `{ revision, doc }`；`base` 不等于当前版本时 409 `conflict`（retryAfter 5）；文档过大 413 `too_large`；写过于频繁 429 `sync_limited` |
+| `POST /history` | `{ items?: [{ id, first, last, visits }], remove?: string[], clear?: boolean }` → `{ saved, removed }`；需登录 Cookie；单次 items / remove 各最多 200，`last >= first`，`visits` 为 1–100000 整数；与 `PUT /data` 共用每账号每分钟 60 次写入限额，超限 429 `sync_limited`；跨站 403 |
 
 验证码与限额：
 
@@ -95,6 +97,7 @@
 - 首次登录：本机匿名数据全部打上时间戳上传，与云端逐条合并，不覆盖也不清空；新设备默认偏好（未设置主题、默认排序）不上传，因此云端偏好会生效；已在本机显式选择的主题/排序才覆盖云端。
 - 退出登录：只把本机标记为已退出并停止同步，不清空本机收藏/已读/偏好（可继续匿名使用）；再次登录同一账号继续合并。换另一个账号登录时先清掉本机原账号的收藏与已读，避免串号。
 - 同步接口用 `revision` 乐观锁：`PUT /data` 的 `base` 过期返回 409，客户端自动重取最多 3 次；网络等待期间用户又改了本地数据时不覆盖本地新改动，而是保留时间戳并再同步一轮；退出登录前若仍有未同步改动会先尝试同步，未成功则提示「还有改动没同步完」。
+- 浏览记录不进同步文档，也不在设备间回填；它按条目独立上报与合并（见第 7 节）。换另一个邮箱登录时，本机原账号的收藏、已读与浏览记录会先清掉；退出登录、退出所有设备、注销账号与收到 401 时都会重置上报缓存（`historySent`）。
 
 ## 6. 验证
 
@@ -110,3 +113,11 @@
 ### 6.2 线上验证
 
 部署后的线上验收结果（release、options、验证码发送、合成账号登录/同步/退出、隐私页与更新日志、浏览器弹窗）记录在本次交付的中文实现记录《GEOHOT 账号登录实现记录》中；仓库这份文档只记录实现与本地验证。
+
+## 7. 浏览记录上报与后台读者详情（2026-12-28 增补）
+
+- **数据边界**：匿名读者零上行；登录状态下打开条目时，浏览器把本机历史列表中最新的至多 200 条中发生变化的条目，以 `{ id, first, last, visits }` 报到 `POST /api/site/account/history`（1.5 秒防抖、串行发送、失败静默重试，401 时标记退出登录）。阅读时长、按日分桶与列表里的标题/来源/评分快照只留在本机 `aihot-reading-history`。
+- **服务端**：`reportReaderHistory`（`packages/backend/src/accounts/service.ts`）先校验（`ARTICLE_ID_PATTERN`、毫秒时间戳、`last >= first`、`visits` 1–100000、单次各 200 条上限），再在事务里执行 `clear` → 整表删、`remove` → 按 id 删、`items` → `unnest` 批量 upsert；`ON CONFLICT` 用 `least(first_opened_at)` / `greatest(last_opened_at)` / `greatest(visits)` 幂等合并。每次写入后就地裁剪：删除超过 90 天未再打开的行，并按 `last_opened_at DESC OFFSET 500` 删除超出每账号 500 条上限的行；`cleanupOldRows` 也会按 90 天兜底清理。
+- **本地移除/清空**：`/me` 单条移除调用 `reportHistoryRemove(id)`（只发 `remove`），清空调用 `reportHistoryClear()`（只发 `clear`）；未登录时不发请求。清空确认文案按登录态切换，说明登录后会同时清除账号里的对应记录。
+- **后台读者详情**：`GET /api/admin/readers/:id?tab=stars|read|history&page=N` 由 `readerDetail`（`packages/backend/src/admin/readers.ts`）提供，经 `adminReadOrBusy` 只读执行；收藏取同步文档里 `stars` 的非空条目快照并按收藏时间倒序，已读取 `read` 中 `v=true` 的条目并联 `publications` / `sources` 补当前标题与来源，浏览记录读 `reader_history` 并联表补标题来源；每页 100 条 + `hasMore`，前端 `admin/reader.tsx` 用 `useInfiniteRows` / `LoadMore` 无限滚动。页面只读、仅管理员可见，不显示阅读时长。
+- **测试**：`tests/account-login.test.ts` 覆盖上报校验、幂等合并、remove / clear、90 天保留、500 条上限与注销级联；`tests/account-routes.test.ts` 覆盖 `POST /api/site/account/history` 的同源校验、未登录 401 与 `x-reader-account` 不一致 409；`apps/web/tests/account-doc.test.ts` 确认浏览记录未进入同步文档集合（`stars` / `read` / `prefs`）。

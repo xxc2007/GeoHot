@@ -1,6 +1,7 @@
 // Reader state kept only in this browser; nothing about a reader leaves it. Storage failures degrade
 // silently. Keep the keys and formats once readers have data under them.
 import { useSyncExternalStore } from "react";
+import { DEFAULT_AVATAR, isAvatarValue, isNicknameValue } from "@aihot/contracts/account";
 import { beijingDate } from "@aihot/contracts/time";
 import { ARTICLE_ID_PATTERN } from "@aihot/contracts/taxonomy";
 
@@ -13,6 +14,9 @@ export const KEYS = {
   feedbackDraft: "aihot-feedback-draft-v1",
   /** 事件页时间线的排序选择。本站自己的偏好键（源站宣传这个行为，公开仓库里没有实现）。 */
   timelineOrder: "aihot-story-timeline-order",
+  /** Reader identity (nickname + built-in avatar): local until the reader signs in, then synced. */
+  nickname: "aihot-reader-nickname",
+  avatar: "aihot-reader-avatar",
 } as const;
 
 export const STARRED_LIMIT = 500;
@@ -36,7 +40,8 @@ export interface LocalStarredItem {
 
 /**
  * One browsed item in the reader's personal space. Browsing history and reading time stay in this
- * browser (never part of the account sync document): the page says so plainly.
+ * browser (never part of the account sync document); a signed-in browser reports only item id,
+ * open times and visit count to the account (see account.ts).
  * `days` holds Beijing-date → seconds for the recent window so the weekly chart and "today" stay
  * accurate even when an item is opened again on a later day.
  */
@@ -113,10 +118,12 @@ function subscribeKey(key: string) {
 }
 const subscribeStarred = subscribeKey(KEYS.starred);
 const subscribeRead = subscribeKey(KEYS.read);
-const subscribeHistory = subscribeKey(KEYS.history);
+export const subscribeHistory = subscribeKey(KEYS.history);
 const subscribeTheme = subscribeKey(KEYS.theme);
 const subscribeChangelog = subscribeKey(KEYS.changelogSeen);
 const subscribeTimeline = subscribeKey(KEYS.timelineOrder);
+const subscribeNickname = subscribeKey(KEYS.nickname);
+const subscribeAvatar = subscribeKey(KEYS.avatar);
 
 // Snapshot cache so useSyncExternalStore gets stable references between changes.
 const cache = new Map<string, unknown>();
@@ -281,7 +288,7 @@ export function markRead(id: string): Promise<void> {
   });
 }
 
-// --- browsing history + reading time (local only, newest first) ---
+// --- browsing history + reading time (stored in this browser, newest first) ---
 function isHistoryItem(v: unknown): v is LocalHistoryItem {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
@@ -500,6 +507,29 @@ export function setTimelineOrder(order: TimelineOrder) {
   invalidate(KEYS.timelineOrder);
 }
 
+// --- reader identity (nickname and built-in avatar) ---
+// Guests can set these on this device; the values only leave the browser after signing in, inside
+// the same account document as stars and read marks.
+export function getNickname(): string | null {
+  const v = readRaw(KEYS.nickname);
+  return isNicknameValue(v) ? v.trim() : null;
+}
+
+export function setNickname(value: string | null) {
+  writeRaw(KEYS.nickname, isNicknameValue(value) ? value.trim() : null);
+  invalidate(KEYS.nickname);
+}
+
+export function getAvatar(): string {
+  const v = readRaw(KEYS.avatar);
+  return isAvatarValue(v) ? v : DEFAULT_AVATAR;
+}
+
+export function setAvatar(value: string) {
+  writeRaw(KEYS.avatar, isAvatarValue(value) ? value : DEFAULT_AVATAR);
+  invalidate(KEYS.avatar);
+}
+
 // --- changelog red dot ---
 export function getChangelogSeen(): string | null {
   const v = readRaw(KEYS.changelogSeen);
@@ -606,7 +636,7 @@ export function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; 
 // --- account sync helpers ---
 /** Notified after any reader preference or saved/read list changes (same tab and other tabs). */
 export function subscribeLocalData(listener: () => void): () => void {
-  const offs = [subscribeStarred(listener), subscribeRead(listener), subscribeTheme(listener), subscribeTimeline(listener)];
+  const offs = [subscribeStarred(listener), subscribeRead(listener), subscribeTheme(listener), subscribeTimeline(listener), subscribeNickname(listener), subscribeAvatar(listener)];
   return () => { for (const off of offs) off(); };
 }
 
@@ -615,6 +645,8 @@ export interface SyncedLocalPatch {
   read?: string[];
   theme?: ThemePreference;
   timelineOrder?: TimelineOrder;
+  nickname?: string | null;
+  avatar?: string | null;
 }
 
 /** Writes the merged account document back into this browser in one locked pass. */
@@ -634,6 +666,8 @@ export function applySyncedLocal(patch: SyncedLocalPatch): Promise<void> {
     }
     if (patch.theme !== undefined && getThemePreference() !== patch.theme) writeRaw(KEYS.theme, patch.theme);
     if (patch.timelineOrder !== undefined && getTimelineOrder() !== patch.timelineOrder) writeRaw(KEYS.timelineOrder, patch.timelineOrder);
+    if (patch.nickname !== undefined && getNickname() !== patch.nickname) writeRaw(KEYS.nickname, patch.nickname);
+    if (patch.avatar !== undefined && getAvatar() !== patch.avatar) writeRaw(KEYS.avatar, patch.avatar);
     cache.clear();
     emit();
   });
@@ -662,6 +696,14 @@ export function useHistory(): LocalHistoryItem[] {
 
 export function useThemePreference(): ThemePreference {
   return useSyncExternalStore(subscribeTheme, getThemePreference, () => null);
+}
+
+export function useNickname(): string | null {
+  return useSyncExternalStore(subscribeNickname, getNickname, () => null);
+}
+
+export function useAvatar(): string {
+  return useSyncExternalStore(subscribeAvatar, getAvatar, () => DEFAULT_AVATAR);
 }
 
 export function useChangelogSeen(): string | null {

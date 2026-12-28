@@ -18,6 +18,7 @@ import {
   getAccountData,
   putAccountData,
   readerSession,
+  reportReaderHistory,
   requestCode,
   verifyLoginCode,
 } from "@aihot/backend/accounts/service";
@@ -175,6 +176,20 @@ export function registerAccount(app: FastifyInstance) {
       if (!session) return reply;
       const result = await putAccountData(session.account.id, req.body);
       return reply.send(result);
+    } catch (error) {
+      return problem(req, reply, error);
+    }
+  });
+
+  // Browsing history reported by a signed-in reader: item ids, open times and visit counts only.
+  // Anonymous readers never reach this route (the browser client returns before calling it).
+  app.post("/api/site/account/history", { bodyLimit: 64 * 1024 }, async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    if (!sameOrigin(req)) return sendProblem(req, reply, { status: 403, code: "forbidden", detail: "请求来源不被允许。" });
+    try {
+      const session = await accountFor(req, reply);
+      if (!session) return reply;
+      return reply.send(await reportReaderHistory(session.account.id, req.body));
     } catch (error) {
       return problem(req, reply, error);
     }

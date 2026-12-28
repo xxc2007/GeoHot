@@ -1,21 +1,26 @@
 // Personal space: identity header, reading stats, browsing history and saved items in one page.
-// Collections: saved/read sync through the account document; browsing history and reading time stay in
-// this browser (local-state.ts) and the page says so plainly.
+// Collections: saved/read sync through the account document; the history list and reading time live
+// in this browser (local-state.ts), and while signed in only item ids/open times/visits are reported.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Route } from "./+types/me";
+import { AVATAR_COLORS, AVATAR_MARKS, DEFAULT_AVATAR, NICKNAME_MAX, avatarValue, isNicknameValue, parseAvatar } from "@aihot/contracts/account";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { pageMeta } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale, type Locale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/me";
 import { copy as feedCopy } from "../lib/i18n/feed";
-import { openAccountPanel, syncNowForced, useAccount } from "../lib/account.ts";
+import { openAccountPanel, reportHistoryClear, reportHistoryRemove, syncNowForced, useAccount } from "../lib/account.ts";
 import {
   clearHistory,
   removeHistoryItem,
   removeStar,
+  setAvatar,
+  setNickname,
+  useAvatar,
   useHistory,
+  useNickname,
   useReadSet,
   useStarred,
   type LocalHistoryItem,
@@ -24,6 +29,7 @@ import {
 import { buildSpaceStats, dayHeading, durationLabel, groupHistoryByDay, weekdayShort } from "../lib/space-stats";
 import { fullDateTime, shortSourceName } from "../lib/format";
 import { buttonClass } from "../components/ui/Controls";
+import { ReaderAvatar } from "../components/ui/ReaderAvatar";
 import { MissingEnglishNotice } from "../components/ui/ChineseNotice";
 import { publicPath } from "../lib/public-path";
 import {
@@ -34,7 +40,6 @@ import {
   IconClose,
   IconDownload,
   IconHistory,
-  IconUsers,
 } from "../components/icons";
 
 export function headers() {
@@ -135,7 +140,7 @@ function HistoryRow({
         type="button"
         aria-label={c.history.remove}
         title={c.history.remove}
-        onClick={() => { void removeHistoryItem(item.id); }}
+        onClick={() => { void removeHistoryItem(item.id); void reportHistoryRemove(item.id); }}
         className="-my-1 grid size-7 shrink-0 place-items-center rounded-full text-ink-4 transition-colors hover:bg-bg-sunk hover:text-ink"
       >
         <IconClose size={14} />
@@ -203,8 +208,9 @@ export default function MySpacePage() {
 
   const signedIn = view.ready && view.signedIn;
   const email = signedIn ? view.email ?? "" : "";
-  const displayName = signedIn && email ? email : c.guestName;
-  const initial = displayName.replace(/[^A-Za-z0-9\u4e00-\u9fff]/g, "").slice(0, 1).toUpperCase() || "G";
+  const nickname = useNickname();
+  const avatar = useAvatar();
+  const displayName = nickname ?? (signedIn && email ? email : c.guestName);
   const stats = useMemo(() => buildSpaceStats(history, Date.now()), [history]);
   const groups = useMemo(() => groupHistoryByDay(history), [history]);
   const today = beijingDate(Date.now());
@@ -260,6 +266,32 @@ export default function MySpacePage() {
       ]
     : [<span key="guest" className="text-ink-4">{c.guestStatus}</span>];
 
+  // Identity editor: nickname and one drawn avatar, drafts applied only on save.
+  const [editingIdentity, setEditingIdentity] = useState(false);
+  const [nicknameDraft, setNicknameDraft] = useState("");
+  const [avatarDraft, setAvatarDraft] = useState(DEFAULT_AVATAR);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const { mark: avatarMark, color: avatarColor } = parseAvatar(avatarDraft);
+
+  const openIdentity = () => {
+    setNicknameDraft(nickname ?? "");
+    setAvatarDraft(avatar);
+    setIdentityError(null);
+    setEditingIdentity(true);
+  };
+
+  const saveIdentity = () => {
+    const trimmed = nicknameDraft.trim();
+    if (trimmed && !isNicknameValue(trimmed)) {
+      setIdentityError(c.identity.invalid);
+      return;
+    }
+    setNickname(trimmed || null);
+    setAvatar(avatarDraft);
+    setIdentityError(null);
+    setEditingIdentity(false);
+  };
+
   const homeHref = localeAppPath("/", locale);
   const weeklyMax = Math.max(0, ...stats.weekly.map((p) => p.seconds));
   const weeklyTotal = stats.weekly.reduce((sum, p) => sum + p.seconds, 0);
@@ -271,15 +303,20 @@ export default function MySpacePage() {
     <div className="mx-auto max-w-[1000px] pb-12">
       <header className="flex flex-col gap-5 pb-6 pt-5 lg:flex-row lg:items-center lg:justify-between lg:pt-1">
         <div className="flex min-w-0 items-center gap-4">
-          <div
-            className="grid size-14 shrink-0 place-items-center rounded-full border border-accent/15 bg-accent-soft text-[22px] font-semibold text-accent lg:size-16"
-            aria-hidden="true"
-          >
-            {signedIn ? initial : <IconUsers size={24} />}
-          </div>
+          <ReaderAvatar value={avatar} name={displayName} className="size-14 lg:size-16" />
           <div className="min-w-0">
             <p className="text-[11px] font-medium tracking-[0.16em] text-ink-4 lg:text-[11.5px]">{c.eyebrow}</p>
-            <h1 className="mt-1 truncate text-[24px] font-bold leading-[1.25] tracking-[-0.01em] text-ink lg:text-[28px]">{displayName}</h1>
+            <div className="mt-1 flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-[24px] font-bold leading-[1.25] tracking-[-0.01em] text-ink lg:text-[28px]">{displayName}</h1>
+              <button
+                type="button"
+                onClick={openIdentity}
+                aria-expanded={editingIdentity}
+                className="shrink-0 rounded-full px-2 py-0.5 text-[12px] text-ink-3 ring-1 ring-line-strong transition-colors hover:text-ink"
+              >
+                {c.identity.edit}
+              </button>
+            </div>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-3">{signedIn ? c.signedInLead : c.guestLead}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-ink-3">{statusLine}</p>
           </div>
@@ -306,6 +343,69 @@ export default function MySpacePage() {
           )}
         </div>
       </header>
+
+      {editingIdentity && (
+        <section aria-label={c.identity.title} className="rounded-card border border-line-soft bg-surface p-4 lg:p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[14px] font-semibold text-ink">{c.identity.title}</h2>
+            <p className="text-[12px] text-ink-4">{c.identity.hint}</p>
+          </div>
+          <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start">
+            <ReaderAvatar value={avatarDraft} name={nicknameDraft.trim() || displayName} className="size-14" />
+            <div className="min-w-0 flex-1 space-y-4">
+              <label className="block">
+                <span className="text-[12px] font-medium text-ink-3">{c.identity.nicknameLabel}</span>
+                <input
+                  value={nicknameDraft}
+                  onChange={(event) => setNicknameDraft(event.target.value)}
+                  maxLength={NICKNAME_MAX}
+                  placeholder={c.identity.placeholder}
+                  aria-label={c.identity.nicknameLabel}
+                  className="mt-1.5 h-10 w-full rounded-control border border-line-strong bg-surface px-3 text-[14px] text-ink outline-none transition-colors placeholder:text-ink-4 focus:border-accent"
+                />
+                <span className="mt-1 block text-[11.5px] text-ink-4">{c.identity.nicknameHint}</span>
+              </label>
+              <div>
+                <span className="text-[12px] font-medium text-ink-3">{c.identity.avatarLabel}</span>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {AVATAR_MARKS.map((mark) => (
+                    <button
+                      key={mark}
+                      type="button"
+                      aria-label={c.identity.marks[mark]}
+                      aria-pressed={avatarMark === mark}
+                      onClick={() => setAvatarDraft(avatarValue(mark, avatarColor))}
+                      className={"rounded-full p-0.5 transition-shadow " + (avatarMark === mark ? "ring-2 ring-accent" : "ring-1 ring-transparent hover:ring-line-strong")}
+                    >
+                      <ReaderAvatar value={avatarValue(mark, avatarColor)} name="" className="size-8" />
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {AVATAR_COLORS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      aria-label={c.identity.colors[color]}
+                      aria-pressed={avatarColor === color}
+                      onClick={() => setAvatarDraft(avatarValue(avatarMark, color))}
+                      className={"rounded-full p-0.5 transition-shadow " + (avatarColor === color ? "ring-2 ring-accent" : "ring-1 ring-transparent hover:ring-line-strong")}
+                    >
+                      <ReaderAvatar value={avatarValue(avatarMark, color)} name="" className="size-6" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {identityError && <p role="alert" className="text-[12px] text-hot">{identityError}</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={saveIdentity} className={buttonClass("primary", "sm")}>{c.identity.save}</button>
+                <button type="button" onClick={() => setEditingIdentity(false)} className={buttonClass("ghost", "sm")}>{c.identity.cancel}</button>
+                <span className="text-[11.5px] text-ink-4">{signedIn ? c.identity.syncedNote : c.identity.localNote}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line-soft bg-line-soft lg:grid-cols-4" aria-label={c.title}>
         <Stat label={c.stats.read} value={readSet.size} hint={c.stats.readHint} />
@@ -457,7 +557,7 @@ export default function MySpacePage() {
 
             <section className="rounded-card border border-line-soft bg-bg-sunk/60 p-4 lg:p-5">
               <h2 className="text-[13.5px] font-semibold text-ink">{c.overview.dataTitle}</h2>
-              <p className="mt-2 text-[12px] leading-relaxed text-ink-3">{c.overview.dataLocal}</p>
+              <p className="mt-2 text-[12px] leading-relaxed text-ink-3">{signedIn ? c.overview.dataRemote : c.overview.dataLocal}</p>
               <p className="mt-1.5 text-[12px] leading-relaxed text-ink-3">{signedIn ? c.overview.dataSync : c.syncNote}</p>
               <Link to={localeAppPath("/starred", locale)} className="mt-3 inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-ink">
                 {c.overview.dataExport} <IconChevronRight size={13} />
@@ -481,10 +581,10 @@ export default function MySpacePage() {
             <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-soft bg-bg-sunk/70 px-4 py-3">
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-ink">{c.history.clearConfirmTitle(history.length)}</p>
-                <p className="mt-0.5 text-[12px] text-ink-4">{c.history.clearConfirmBody}</p>
+                <p className="mt-0.5 text-[12px] text-ink-4">{signedIn ? c.history.clearConfirmBodyRemote : c.history.clearConfirmBody}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <button type="button" onClick={() => { setConfirmClear(false); void clearHistory(); }} className={buttonClass("primary", "sm")}>{c.history.clearConfirm}</button>
+                <button type="button" onClick={() => { setConfirmClear(false); void clearHistory(); void reportHistoryClear(); }} className={buttonClass("primary", "sm")}>{c.history.clearConfirm}</button>
                 <button type="button" onClick={() => setConfirmClear(false)} className={buttonClass("ghost", "sm")}>{c.history.cancel}</button>
               </div>
             </div>
@@ -492,7 +592,7 @@ export default function MySpacePage() {
           {history.length === 0 ? (
             <div className="mt-4">
               <EmptyBlock icon={<IconHistory size={20} />} title={c.history.emptyTitle} body={readSet.size > 0 ? c.history.legacyEmpty(readSet.size) : c.history.emptyBody} cta={c.history.emptyCta} to={homeHref} />
-              <p className="mt-3 text-[12px] leading-relaxed text-ink-4">{c.history.localNote}</p>
+              <p className="mt-3 text-[12px] leading-relaxed text-ink-4">{signedIn ? c.history.reportedNote : c.history.localNote}</p>
             </div>
           ) : (
             <div className="mt-4 space-y-4">
@@ -507,7 +607,7 @@ export default function MySpacePage() {
                   </ul>
                 </section>
               ))}
-              <p className="text-[12px] leading-relaxed text-ink-4">{c.history.localNote}</p>
+              <p className="text-[12px] leading-relaxed text-ink-4">{signedIn ? c.history.reportedNote : c.history.localNote}</p>
             </div>
           )}
         </div>

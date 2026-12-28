@@ -87,6 +87,8 @@ export default [
     route("admin/sources/:id", "routes/admin/source.tsx"),
     route("admin/discovery", "routes/admin/discovery.tsx"),
     route("admin/feedback", "routes/admin/feedback.tsx"),
+    route("admin/readers", "routes/admin/readers.tsx"),
+    route("admin/readers/:id", "routes/admin/reader.tsx"),
     route("admin/runs", "routes/admin/runs.tsx"),
     route("admin/ops", "routes/admin/ops.tsx"),
     route("admin/server", "routes/admin/server.tsx"),

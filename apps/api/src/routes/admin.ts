@@ -15,6 +15,7 @@ import { MicroCache } from "@aihot/backend/lib/micro-cache";
 import { modelsOverview, setCapabilityPool, switchModel } from "@aihot/backend/admin/models";
 import { loadModelOps, normalizeWindow } from "@aihot/backend/admin/model-ops";
 import { usageOverview } from "@aihot/backend/admin/usage";
+import { listReaders, readerDetail } from "@aihot/backend/admin/readers";
 
 import { contentChain, detachFromFact, mergeStories, overrideFields, rerun, rewriteStoryDigest, searchContent, setSeoIndexed, setVisibility } from "@aihot/backend/admin/content";
 import { eraseFeedback, feedbackScreenshot, listFeedback, replyFeedback, updateFeedback } from "@aihot/backend/admin/feedback";
@@ -203,6 +204,12 @@ export function registerAdmin(app: FastifyInstance) {
     // The type comes from the stored file's extension; nosniff keeps a browser from second-guessing it.
     return reply.type(ext === "jpeg" || ext === "jpg" ? "image/jpeg" : `image/${ext}`).header("X-Content-Type-Options", "nosniff").send(data);
   }));
+
+  // Readers (optional accounts): the list is who signed up and how much syncs; one reader's detail
+  // is the item-level saved / read / browsing lists, read-only and admin-only (the privacy notice
+  // says exactly this). Anonymous readers never produce any of these rows.
+  app.get("/api/admin/readers", adminHandler(async (req) => listReaders({ q: q(req).q, page: page(req) })));
+  app.get("/api/admin/readers/:id", adminHandler(async (req, reply) => orNotFound(req, reply, await readerDetail(param(req, "id"), { tab: q(req).tab, page: page(req) }))));
 
   // Runs (F20)
   app.get("/api/admin/runs", adminHandler(async () => readRunsOverview()));

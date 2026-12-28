@@ -1,6 +1,54 @@
 {
-  "latestVersion": "2026-12-28T02:40",
+  "latestVersion": "2026-12-28T16:20",
   "releases": [
+    {
+      "date": "2026-12-28",
+      "time": "16:20",
+      "major": false,
+      "kind": "新增",
+      "title": "昵称头像、浏览记录与读者详情",
+      "body": [
+        "「我的空间」可以设昵称，并从八种内置图形、六种配色里挑一个头像；不登录时只保存在本机，登录后随账号同步。",
+        "登录后打开条目会上报浏览记录（首次/最近打开时间与次数），保留 90 天、每账号最多 500 条；阅读时长仍在本机，移除或清空同步删云端。",
+        "后台「读者」页可点开单个读者，只读查看其收藏、已读与浏览清单；隐私说明与使用规则同步按真实行为改写。"
+      ],
+      "en": {
+        "title": "Nicknames, avatars, browsing history and reader detail",
+        "body": [
+          "My space now takes a nickname and one drawn avatar from eight marks and six colours; kept on this device while signed out, synced with the account after signing in.",
+          "While signed in, opening an item reports its id, first/last open times and visits to the account (kept 90 days, 500 rows max); reading time stays local, and removing or clearing also deletes the cloud rows.",
+          "The admin Readers page now opens one reader's saved, read and browsing lists, read-only; the privacy notice and terms are rewritten to match."
+        ]
+      },
+      "tags": [
+        "web",
+        "admin"
+      ]
+    },
+    {
+      "date": "2026-12-28",
+      "time": "14:10",
+      "major": false,
+      "kind": "优化",
+      "title": "反馈页与后台设置：统一到纸面设计",
+      "body": [
+        "反馈页按登录与账号面板的纸面语言重做：内容、联系方式与截图分成三段写在同一张纸面上，提示与处理状态查询收在页内，桌面与手机同一套排布，中英文同步。",
+        "后台侧栏只保留「反馈」旁的数字，其余入口不再显示计数。",
+        "后台设置页改为按服务分组的卡片：每个服务的每分钟、每小时、每天上限就地修改，并给出当天用量占比，保存仍需填写原因并写入审计。"
+      ],
+      "en": {
+        "title": "Feedback page and admin settings: one paper design",
+        "body": [
+          "The feedback page now follows the paper language of sign-in and the account panel: message, contact and screenshot as three steps on one sheet, with tips and status lookup kept inline; the same layout serves desktop and mobile, in both languages.",
+          "The admin sidebar keeps a count only beside Feedback; other entries no longer show counters.",
+          "Admin settings are now grouped cards per service, with per-minute, per-hour and per-day limits edited in place, a share-of-limit bar for today usage, and the same reason-and-audit step when saving."
+        ]
+      },
+      "tags": [
+        "web",
+        "admin"
+      ]
+    },
     {
       "date": "2026-12-28",
       "time": "02:40",
@@ -39,7 +87,7 @@
       "en": {
         "title": "My space: browsing history, saved items and reading time",
         "body": [
-          "A new My space page opens with read count, saved count, total reading time and today\u2019s reading, with Overview, History and Saved tabs below.",
+          "A new My space page opens with read count, saved count, total reading time and today’s reading, with Overview, History and Saved tabs below.",
           "Opening an item records when it was read, how long the page was visible, its source and category; history groups by day and can be removed one by one or cleared.",
           "My space is reachable from the sidebar, the mobile More page and the account panel; history and reading time stay on this device, while saved items and read marks keep syncing."
         ]
@@ -139,7 +187,11 @@
           "Codes last 10 minutes and allow 5 tries, with send and verify rate limits; sign out or sign out everywhere from the account panel."
         ]
       },
-      "tags": ["account", "sync", "web"]
+      "tags": [
+        "account",
+        "sync",
+        "web"
+      ]
     },
     {
       "date": "2026-12-27",

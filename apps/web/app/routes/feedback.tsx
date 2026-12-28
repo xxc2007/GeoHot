@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Route } from "./+types/feedback";
 import { Presence } from "../components/ui/Presence";
@@ -9,10 +9,8 @@ import { ChineseContentNotice } from "../components/ui/ChineseNotice";
 import { KEYS } from "../lib/local-state";
 import { publicPath } from "../lib/public-path";
 import { safeBlobSrc } from "../lib/safe-url.ts";
-import { IconCheck, IconClose, IconImage, IconUsers } from "../components/icons";
-import { buttonClass } from "../components/ui/Controls";
+import { IconCheck, IconClose, IconImage } from "../components/icons";
 import { RingMark } from "../components/Logo";
-import { AsideCard, ReadingLayout } from "../components/ui/Page";
 
 /** Shared caches may keep this page for five minutes. */
 export function headers() {
@@ -51,30 +49,35 @@ function writeDraft(d: Draft | null) {
   }
 }
 
-function FeedbackAside() {
-  const locale = useLocale();
-  const c = copy[locale];
+const MAX_IMAGE = 5 * 1024 * 1024;
+const MAX_TEXT = 2000;
+
+const FIELD =
+  "w-full rounded-control border border-line-strong bg-surface px-3.5 text-[14.5px] text-ink outline-none transition-[border-color,box-shadow] placeholder:text-ink-4 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]";
+
+/** One numbered step in the sheet. The number is a quiet index, not a decorative badge. */
+function Step({ index, title, hint }: { index: number; title: ReactNode; hint?: string }) {
   return (
-    <>
-      <AsideCard title={c.tipsTitle}>
-        <ol className="space-y-2.5">
-          {c.tips.map((t, i) => (
-            <li key={t} className="flex gap-2.5 text-[13px] leading-[1.6] text-ink-3">
-              <span className="mono mt-px text-[11px] font-bold text-accent">{String(i + 1).padStart(2, "0")}</span>
-              {t}
-            </li>
-          ))}
-        </ol>
-      </AsideCard>
-      <AsideCard title={c.sourcesTitle}>
-        <p className="text-[13px] leading-[1.75] text-ink-3">{c.sourcesBody}</p>
-      </AsideCard>
-    </>
+    <div className="flex items-start gap-3">
+      <span className="mono mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">
+        {String(index).padStart(2, "0")}
+      </span>
+      <div className="min-w-0">
+        <h2 className="text-[14px] font-semibold leading-6 text-ink">{title}</h2>
+        {hint && <p className="mt-0.5 text-[12px] leading-relaxed text-ink-4">{hint}</p>}
+      </div>
+    </div>
   );
 }
 
-const MAX_IMAGE = 5 * 1024 * 1024;
-const MAX_TEXT = 2000;
+function pageLabel(raw: string): string {
+  try {
+    const url = new URL(raw);
+    return url.host + url.pathname;
+  } catch {
+    return raw;
+  }
+}
 
 export default function FeedbackPage() {
   const locale = useLocale();
@@ -145,14 +148,15 @@ export default function FeedbackPage() {
   };
 
   if (state.kind === "done") {
-    // 成功页脱离阅读栏：整块可用视口内水平垂直居中，内容直接坐在页面背景上（2026-10-31 站长要求
-    // 与大背景融为一体，不做浮起的卡片）。状态恒为「已收到」：刚提交的反馈只可能是这个状态。
+    // 成功页脱离表单：整块可用视口内水平垂直居中，内容直接坐在页面背景上。状态恒为「已收到」：
+    // 刚提交的反馈只可能是这个状态。
     return (
       <div className="flex min-h-[calc(100dvh-9rem)] w-full flex-col items-center justify-center px-4 py-10 text-center">
-        <div className="anim-pop-in flex size-16 items-center justify-center rounded-full bg-accent text-accent-contrast">
+        <div className="anim-pop-in flex size-16 items-center justify-center rounded-full bg-ok text-white">
           <IconCheck size={30} />
         </div>
-        <h1 className="mt-7 text-[24px] font-semibold text-ink">{c.doneTitle}</h1>
+        <p className="mt-6 text-[11px] font-medium tracking-[0.16em] text-ink-4">{c.eyebrow}</p>
+        <h1 className="mt-2 text-[24px] font-semibold text-ink">{c.doneTitle}</h1>
         <p className="mt-2 text-[14px] text-ink-3">
           {c.doneBodyPre}
           <span className="mono font-semibold text-ink">#{state.id}</span>
@@ -160,7 +164,7 @@ export default function FeedbackPage() {
         </p>
         <p className="mt-4">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-bg-sunk px-3 py-1 text-[12.5px] text-ink-3 ring-1 ring-line-soft">
-            <span className="size-1.5 rounded-full bg-accent" />
+            <span className="size-1.5 rounded-full bg-ok" />
             {c.doneStatus}
           </span>
         </p>
@@ -172,20 +176,13 @@ export default function FeedbackPage() {
     );
   }
 
-  const field = "w-full rounded-card bg-bg-sunk text-ink outline-none ring-1 ring-inset ring-line-soft transition-[background-color,box-shadow] placeholder:text-ink-4 hover:ring-line-strong focus:bg-surface focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:ring-accent dark:bg-bg-muted/60 dark:focus:bg-surface";
-  const label = "mb-2 block text-[13px] font-semibold text-ink";
   const canSend = draft.content.trim().length >= 2 && state.kind !== "sending";
   return (
-    <ReadingLayout aside={<FeedbackAside />}>
-      <header>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-[24px] font-semibold leading-[1.3] text-ink">{c.headline}</h1>
-          <Link to="/admin/feedback" className={`${buttonClass("secondary", "md")} shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}>
-            <IconUsers size={16} className="text-accent" />
-            {c.manageFeedback}
-          </Link>
-        </div>
-        <p className="mt-2 text-[14.5px] leading-relaxed text-ink-3">{c.lead}</p>
+    <div className="mx-auto w-full max-w-[760px] pb-14">
+      <header className="pt-1 sm:pt-3">
+        <p className="text-[11px] font-medium tracking-[0.16em] text-ink-4">{c.eyebrow}</p>
+        <h1 className="mt-2 text-[26px] font-semibold leading-[1.25] tracking-[-0.01em] text-ink sm:text-[30px]">{c.headline}</h1>
+        <p className="mt-2 max-w-[580px] text-[14px] leading-relaxed text-ink-3">{c.lead}</p>
       </header>
 
       <form
@@ -202,81 +199,119 @@ export default function FeedbackPage() {
           setDragging(false);
           pick(e.dataTransfer.files[0]);
         }}
-        className={`card mt-6 overflow-hidden transition-shadow ${dragging ? "shadow-[0_0_0_3px_var(--accent-soft)] ring-1 ring-accent" : ""}`}
+        className={`mt-6 overflow-hidden rounded-sheet border bg-surface transition-[border-color,box-shadow] ${dragging ? "border-accent shadow-[0_0_0_3px_var(--accent-soft)]" : "border-line shadow-[0_1px_2px_rgba(21,34,36,0.04)]"}`}
       >
-        <div className="space-y-5 p-5 sm:p-6">
-          <div>
-            <label htmlFor="fb-content" className={label}>
-              {c.contentLabel}
-            </label>
-            <div className="relative">
+        <div className="divide-y divide-line-soft">
+          <section className="p-5 sm:p-6">
+            <Step index={1} title={c.contentLabel} hint={c.contentHint} />
+            <div className="relative mt-3">
               <textarea
                 id="fb-content"
                 required
-                rows={6}
+                rows={7}
                 maxLength={MAX_TEXT}
                 value={draft.content}
                 onChange={(e) => setDraft({ ...draft, content: e.target.value })}
                 placeholder={c.contentPlaceholder}
-                className={`${field} block resize-y px-4 pb-8 pt-3.5 text-[14.5px] leading-relaxed`}
+                className={`${FIELD} block resize-y bg-bg-sunk/40 py-3 pb-9 leading-relaxed focus:bg-surface`}
               />
-              <span className="mono pointer-events-none absolute bottom-3 right-4 text-[11px] text-ink-4">
+              <span className="mono pointer-events-none absolute bottom-3 right-3.5 text-[11px] text-ink-4">
                 {draft.content.length} / {MAX_TEXT}
               </span>
             </div>
-          </div>
+          </section>
 
-          <div>
-            <label htmlFor="fb-email" className={label}>
-              {c.emailLabel} <span className="font-normal text-ink-4">{c.optional}</span>
-            </label>
-            <input id="fb-email" type="email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} placeholder={c.emailPlaceholder} className={`${field} h-11 px-4 text-[14.5px]`} />
-          </div>
+          <section className="p-5 sm:p-6">
+            <Step
+              index={2}
+              title={<>{c.emailLabel} <span className="font-normal text-ink-4">{c.optional}</span></>}
+              hint={c.contactHint}
+            />
+            <div className="mt-3">
+              <input
+                id="fb-email"
+                type="email"
+                value={draft.email}
+                onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                placeholder={c.emailPlaceholder}
+                className={`${FIELD} h-11`}
+              />
+              {draft.pageUrl && (
+                <p className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-ink-4">
+                  <span>{c.pageContextLabel}</span>
+                  <span className="mono max-w-full truncate rounded-full bg-bg-sunk px-2 py-0.5 text-[11.5px] text-ink-3">{pageLabel(draft.pageUrl)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, pageUrl: "" })}
+                    className="text-ink-4 underline decoration-line-strong underline-offset-2 transition-colors hover:text-ink-2"
+                  >
+                    {c.pageContextRemove}
+                  </button>
+                </p>
+              )}
+            </div>
+          </section>
 
-          <div>
-            <span className={label}>
-              {c.shotLabel} <span className="font-normal text-ink-4">{c.optional}</span>
-            </span>
-            {shot ? (
-              <div className="flex items-center gap-4 well rounded-card p-3">
-                {shotSrc && <img src={shotSrc} alt={c.shotPreviewAlt} className="h-16 w-24 shrink-0 rounded-control border border-line bg-surface object-cover" />}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium text-ink-2">{shot.file.name}</div>
-                  <div className="mono mt-0.5 text-[11.5px] text-ink-4">{(shot.file.size / 1024 / 1024).toFixed(2)} MB</div>
+          <section className="p-5 sm:p-6">
+            <Step index={3} title={<>{c.shotLabel} <span className="font-normal text-ink-4">{c.optional}</span></>} hint={c.shotHint} />
+            <div className="mt-3">
+              {shot ? (
+                <div className="flex items-center gap-3.5 rounded-card border border-line-soft bg-bg-sunk/50 p-3">
+                  {shotSrc && (
+                    <div
+                      role="img"
+                      aria-label={c.shotPreviewAlt}
+                      className="h-16 w-24 shrink-0 rounded-control border border-line bg-surface bg-cover bg-center"
+                      // The blob URL is drawn as a CSS background, never as an HTML attribute; safeBlobSrc
+                      // still whitelists the blob: scheme.
+                      style={{ backgroundImage: `url(${JSON.stringify(shotSrc)})` }}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium text-ink-2">{shot.file.name}</div>
+                    <div className="mono mt-0.5 text-[11.5px] text-ink-4">{(shot.file.size / 1024 / 1024).toFixed(2)} MB</div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={c.removeShot}
+                    onClick={() => setShot(null)}
+                    className="grid size-8 shrink-0 place-items-center rounded-full text-ink-4 transition-colors hover:bg-surface hover:text-ink"
+                  >
+                    <IconClose size={15} />
+                  </button>
                 </div>
-                <button type="button" aria-label={c.removeShot} onClick={() => setShot(null)} className="grid size-8 shrink-0 place-items-center rounded-full text-ink-4 transition-colors hover:bg-surface hover:text-ink">
-                  <IconClose size={15} />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className={`group flex w-full items-center gap-3.5 rounded-card border border-dashed px-4 py-3.5 text-left transition-colors ${dragging ? "border-accent bg-accent-softer" : "border-line-strong hover:border-ink-4 hover:bg-bg-sunk/50"}`}
+                >
+                  <span className="grid size-10 shrink-0 place-items-center rounded-tile bg-bg-sunk text-ink-3 transition-colors group-hover:text-accent">
+                    <IconImage size={19} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[13.5px] font-semibold text-ink-2">{c.shotButton}</span>
+                    <span className="mt-0.5 block text-[12px] leading-relaxed text-ink-4">{c.shotButtonHint}</span>
+                  </span>
                 </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className={`group flex w-full items-center gap-3.5 rounded-card border border-dashed px-4 py-3.5 text-left transition-colors ${dragging ? "border-accent bg-accent-softer" : "border-line-strong hover:border-ink-4 hover:bg-bg-sunk/60"}`}
-              >
-                <span className="grid size-10 shrink-0 place-items-center well rounded-tile text-ink-3 transition-colors group-hover:text-accent">
-                  <IconImage size={19} />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[13.5px] font-semibold text-ink-2">{c.shotButton}</span>
-                  <span className="mt-0.5 block text-[12px] leading-relaxed text-ink-4">{c.shotHint}</span>
-                </span>
-              </button>
-            )}
-            {/* The visible button is the control; this input is how it opens the OS picker. Leaving it in
-                the tab order gave an unnamed 1×1 control a focus stop of its own. */}
-            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => pick(e.target.files?.[0])} />
-          </div>
+              )}
+              {/* The visible button is the control; this input is how it opens the OS picker. Leaving it in
+                  the tab order gave an unnamed 1×1 control a focus stop of its own. */}
+              <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => pick(e.target.files?.[0])} />
+            </div>
+          </section>
+        </div>
 
+        <div className="px-5 sm:px-6">
           <Presence show={state.kind === "error"} enter="anim-notice-in" exit="anim-fade-out" duration={160}>
-            <p role="alert" className="rounded-tile bg-hot-soft px-3.5 py-2.5 text-[13px] text-hot">
+            <p role="alert" className="mt-4 rounded-tile bg-hot-soft px-3.5 py-2.5 text-[13px] text-hot">
               {state.kind === "error" ? state.message : ""}
             </p>
           </Presence>
         </div>
 
-        <div className="flex flex-col-reverse gap-4 border-t border-line-soft bg-bg-sunk/50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:bg-bg-muted/30">
-          <p className="text-[12px] leading-relaxed text-ink-4 sm:max-w-[400px]">
+        <div className="mt-4 flex flex-col-reverse gap-3 border-t border-line-soft bg-bg-sunk/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-[12px] leading-relaxed text-ink-4 sm:max-w-[420px]">
             {c.privacyPre}
             <Link to={localeAppPath("/privacy", locale)} className="text-accent hover:underline">
               {c.privacyLink}
@@ -293,8 +328,27 @@ export default function FeedbackPage() {
           </button>
         </div>
       </form>
-      <StatusLookup field={field} />
-    </ReadingLayout>
+
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <section className="rounded-card border border-line-soft bg-bg-sunk/40 p-4 sm:p-5">
+          <h2 className="text-[13px] font-semibold text-ink">{c.tipsTitle}</h2>
+          <ol className="mt-2.5 space-y-2">
+            {c.tips.map((t, i) => (
+              <li key={t} className="flex gap-2 text-[12.5px] leading-relaxed text-ink-3">
+                <span className="mono pt-px text-[10.5px] font-bold text-accent">{String(i + 1).padStart(2, "0")}</span>
+                {t}
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section className="rounded-card border border-line-soft bg-bg-sunk/40 p-4 sm:p-5">
+          <h2 className="text-[13px] font-semibold text-ink">{c.sourcesTitle}</h2>
+          <p className="mt-2 text-[12.5px] leading-relaxed text-ink-3">{c.sourcesBody}</p>
+        </section>
+      </div>
+
+      <StatusLookup />
+    </div>
   );
 }
 
@@ -303,7 +357,7 @@ const STATUS_ZH: Record<string, string> = { 已收到: "ok", 处理中: "warn", 
 
 /** 折叠的「查询处理状态」卡：编号 + 提交时留的邮箱 → 一个状态词。接口对查不到的回答是同一个
  *  通用空态（不区分编号不存在与邮箱不匹配），因此页面也只给一种提示，不给探测留缝。 */
-function StatusLookup({ field }: { field: string }) {
+function StatusLookup() {
   const c = copy[useLocale()];
   const [open, setOpen] = useState(true);
   const [id, setId] = useState("");
@@ -332,48 +386,53 @@ function StatusLookup({ field }: { field: string }) {
   };
 
   return (
-    <section className="card mt-6 overflow-hidden">
+    <section className="mt-5 overflow-hidden rounded-sheet border border-line bg-surface">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between px-5 py-4 text-left sm:px-6"
+        className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
       >
-        <span>
-          <span className="block text-[14.5px] font-semibold text-ink">{c.lookupTitle}</span>
+        <span className="min-w-0">
+          <span className="block text-[14px] font-semibold text-ink">{c.lookupTitle}</span>
           <span className="mt-0.5 block text-[12.5px] text-ink-4">{c.lookupHint}</span>
         </span>
-        <span aria-hidden className={`text-ink-4 transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+        <span
+          aria-hidden
+          className={`grid size-7 shrink-0 place-items-center rounded-full bg-bg-sunk text-[11px] text-ink-4 transition-transform ${open ? "rotate-180" : ""}`}
+        >
+          ▾
+        </span>
       </button>
       {open && (
-        <form onSubmit={lookup} className="space-y-4 border-t border-line-soft px-5 pb-5 pt-4 sm:px-6">
+        <form onSubmit={lookup} className="space-y-4 border-t border-line-soft px-5 pb-5 pt-4">
           {/* 本页唯一的数据库动态内容是查询结果里的状态词（接口返回中文，保持原样）：英文页在这段
               动态内容之前放一行说明。中文页渲染为空。 */}
           <ChineseContentNotice />
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="fb-lookup-id" className="mb-2 block text-[13px] font-semibold text-ink">{c.lookupIdLabel}</label>
-              <input id="fb-lookup-id" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} placeholder={c.lookupIdPlaceholder} className={`${field} h-11 px-4 text-[14.5px]`} />
+              <label htmlFor="fb-lookup-id" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">{c.lookupIdLabel}</label>
+              <input id="fb-lookup-id" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} placeholder={c.lookupIdPlaceholder} className={`${FIELD} h-11`} />
             </div>
             <div>
-              <label htmlFor="fb-lookup-email" className="mb-2 block text-[13px] font-semibold text-ink">
+              <label htmlFor="fb-lookup-email" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">
                 {c.emailLabel} <span className="font-normal text-ink-4">{c.lookupEmailNote}</span>
               </label>
-              <input id="fb-lookup-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="reader@example.com" className={`${field} h-11 px-4 text-[14.5px]`} />
+              <input id="fb-lookup-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="reader@example.com" className={`${FIELD} h-11`} />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
               disabled={busy || !id.trim()}
-              className="inline-flex h-10 items-center justify-center rounded-full bg-ink px-5 text-[13.5px] font-medium text-bg transition-opacity hover:opacity-90 disabled:bg-line-strong disabled:text-ink-4"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-ink px-5 text-[13.5px] font-medium text-bg transition-opacity hover:opacity-90 disabled:bg-line-strong disabled:text-ink-4"
             >
               {busy && <RingMark className="size-4" spinning />}
               {c.lookupSubmit}
             </button>
             {result?.kind === "status" && (
               <span className={`inline-flex items-center gap-1.5 rounded-full bg-bg-sunk px-3 py-1 text-[13px] ring-1 ring-line-soft ${STATUS_ZH[result.status ?? ""] === "warn" ? "text-ink" : "text-ink-2"}`}>
-                <span className={`size-1.5 rounded-full ${STATUS_ZH[result.status ?? ""] === "warn" ? "bg-hot" : "bg-accent"}`} />
+                <span className={`size-1.5 rounded-full ${STATUS_ZH[result.status ?? ""] === "warn" ? "bg-amber" : "bg-ok"}`} />
                 {c.statusPrefix}
                 {result.status}
               </span>

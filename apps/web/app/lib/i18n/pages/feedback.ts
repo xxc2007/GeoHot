@@ -1,13 +1,16 @@
 // 反馈页（`routes/feedback.tsx`）的界面文案。与其他页面字典同一形态：`en: typeof zh` 保证两套键
 // 完全一致；带插值的拆成前后两段（.ts 字典写不了 JSX，编号和隐私说明链接由页面包在中间）。
-// 中文输出与 i18n 之前的字符串逐字相同。查询结果里的状态词来自接口，不在本字典里。
+// 查询结果里的状态词来自接口，不在本字典里。
 import { SITE } from "@aihot/industry/site";
 
 const zh = {
   metaTitle: "反馈",
   metaDescription: `告诉 ${SITE.name} 哪里可以做得更好：内容、功能、接入或来源方的更正与下架请求。`,
 
-  /** 右栏两张提示卡。 */
+  /** 页面题头。 */
+  eyebrow: "GEOHOT · 反馈",
+
+  /** 右栏/底部两张提示卡。 */
   tipsTitle: "写清楚这几点，处理更快",
   tips: [
     "出问题的页面或文章链接",
@@ -35,18 +38,22 @@ const zh = {
 
   /** 表单主体。 */
   headline: "说说你的想法",
-  manageFeedback: "管理反馈",
   lead: "发现 bug、想要的功能、看不顺眼的地方，都可以告诉我，我都会看到。",
   contentLabel: "想说点什么？",
+  contentHint: "写清页面、你看到的现象和原本想做的事，处理会更快。",
   contentPlaceholder: "例如：我在搜索“黄河三角洲”时没找到想要的内容，我原本想找最新的河道与湿地报道……",
   emailLabel: "邮箱",
   optional: "（选填）",
   emailPlaceholder: "留下邮箱，我可以回信联系你",
+  contactHint: "留了邮箱才能收到回信，也能凭编号查询处理进度。",
+  pageContextLabel: "附带页面",
+  pageContextRemove: "移除",
   shotLabel: "截图",
   shotPreviewAlt: "截图预览",
   removeShot: "移除截图",
   shotButton: "添加一张问题截图",
-  shotHint: "粘贴或拖到这里也可以 · 请先遮盖敏感信息；PNG、JPEG 或 WebP，原图不超过 5 MB",
+  shotButtonHint: "PNG、JPEG 或 WebP · 不超过 5 MB",
+  shotHint: "有问题的地方截一张，也可以直接粘贴或拖进来；请先遮盖敏感信息。",
   /** 页脚说明拆成三段：隐私说明是一个链接，夹在 privacyPre 与 privacyPost 中间。 */
   privacyPre: "请勿提交密钥、身份证件或与问题无关的敏感信息。提交即表示你知悉反馈内容、选填邮箱、页面信息和截图将按",
   privacyLink: "隐私说明",
@@ -69,6 +76,8 @@ const zh = {
 const en: typeof zh = {
   metaTitle: "Feedback",
   metaDescription: `Tell ${SITE.name} what to do better: content, features, access, or corrections and takedown requests from sources.`,
+
+  eyebrow: "GEOHOT · FEEDBACK",
 
   tipsTitle: "These details speed things up",
   tips: [
@@ -93,18 +102,22 @@ const en: typeof zh = {
   backHome: "Back to Selected",
 
   headline: "Share your thoughts",
-  manageFeedback: "Manage feedback",
   lead: "Bugs, features you'd like, anything that looks off — tell me; I read every message.",
   contentLabel: "What's on your mind?",
+  contentHint: "The page, what you saw and what you were trying to do — that's what makes it fixable.",
   contentPlaceholder: `e.g. I searched for "Yellow River Delta" but didn't find what I wanted — I was after the latest coverage of the river channel and wetlands…`,
   emailLabel: "Email",
   optional: "(optional)",
   emailPlaceholder: "Leave an email so I can reply to you",
+  contactHint: "Leave an email to get a reply, and to look up progress with the feedback ID.",
+  pageContextLabel: "Page attached:",
+  pageContextRemove: "Remove",
   shotLabel: "Screenshot",
   shotPreviewAlt: "Screenshot preview",
   removeShot: "Remove screenshot",
   shotButton: "Add a screenshot of the problem",
-  shotHint: "Paste or drag one here instead · Cover sensitive information first; PNG, JPEG or WebP, up to 5 MB",
+  shotButtonHint: "PNG, JPEG or WebP · up to 5 MB",
+  shotHint: "Capture the problem, or paste or drop one here; cover any sensitive information first.",
   privacyPre: "Don't submit API keys, ID documents, or sensitive information unrelated to the issue. Submitting means you accept that the feedback, the optional email, page information and the screenshot are handled under the ",
   privacyLink: "privacy notice",
   privacyPost: ".",
