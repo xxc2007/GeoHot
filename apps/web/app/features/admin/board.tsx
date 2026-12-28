@@ -190,8 +190,8 @@ function StackedChart({ ops }: { ops: Ops }) {
   );
 }
 
-function Metric({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "ok" | "warn" | "bad" }) {
-  const color = tone === "bad" ? "text-hot-ink" : tone === "warn" ? "text-amber-ink" : "text-ink";
+function Metric({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "ok" | "warn" }) {
+  const color = tone === "warn" ? "text-amber-ink" : "text-ink";
   return (
     <div className="min-w-0 rounded-panel bg-surface px-4 py-3 ring-1 ring-line">
       <div className="text-[12px] text-ink-3">{label}</div>
@@ -209,7 +209,7 @@ function Metric({ label, value, sub, tone }: { label: string; value: React.React
  */
 function StageRow({ stage, now, defaultModel, muted }: { stage: OpsStage; now: number | null; defaultModel: string; muted?: boolean }) {
   const t = stage.totals;
-  const backlog = stage.queued > 1000 ? "text-hot-ink" : stage.queued > 200 ? "text-amber-ink" : "text-ink-2";
+  const backlog = stage.queued > 200 ? "text-amber-ink" : "text-ink-2";
   return (
     <details className="group border-b border-line/60 py-2 last:border-0">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 [&::-webkit-details-marker]:hidden">
@@ -264,7 +264,7 @@ function StageRow({ stage, now, defaultModel, muted }: { stage: OpsStage; now: n
               { key: "rank", label: "本机池", className: "whitespace-nowrap", render: (m) => (m.poolRank ? `#${m.poolRank}` : <span className="text-ink-4" title="不在本机配置的任何池里：可能由其他执行器按自己的环境变量派发">—</span>) },
               { key: "m", label: "模型", className: "whitespace-nowrap", render: (m) => <span className="font-mono text-[12px]">{blankLabel(m.model)}<span className="text-ink-4"> · {blankLabel(m.service)}</span></span> },
               { key: "calls", label: "调用", align: "right", render: (m) => <span className="whitespace-nowrap">{num(m.calls)}</span> },
-              { key: "rate", label: "成功率", align: "right", render: (m) => <Badge tone={m.bad === 0 ? "ok" : rate(m.ok, m.calls) < 0.5 ? "bad" : "warn"}>{pct(m.ok, m.calls)}</Badge> },
+              { key: "rate", label: "成功率", align: "right", render: (m) => <Badge tone={m.bad === 0 ? "ok" : "warn"}>{pct(m.ok, m.calls)}</Badge> },
               { key: "avg", label: "平均耗时", align: "right", render: (m) => <span className="whitespace-nowrap">{secs(m.avgMs)}</span> },
               { key: "speed", label: "输出速度", align: "right", render: (m) => <span className="whitespace-nowrap">{m.speedMs > 0 ? `${modelSpeed(m).toFixed(1)} tok/s` : "—"}</span> },
               { key: "cache", label: "缓存", align: "right", render: (m) => <span className="whitespace-nowrap">{m.tokensIn > 0 ? pct(m.tokensCached, m.tokensIn) : "—"}</span> },
@@ -419,13 +419,13 @@ export function BoardPanel({ ops, runs }: { ops: Ops; runs: Runs | null }) {
             columns={[
               { key: "m", label: "模型", render: (r) => <span className="whitespace-nowrap font-mono text-[12px]">{blankLabel(r.model)}<span className="text-ink-4"> · {blankLabel(r.service)}</span></span> },
               { key: "calls", ...head("calls", "请求"), align: "right", render: (r) => <span className="whitespace-nowrap">{num(r.calls)}</span> },
-              { key: "rate", ...head("rate", "成功率"), align: "right", render: (r) => <Badge tone={r.bad === 0 ? "ok" : rate(r.ok, r.calls) < 0.5 ? "bad" : "warn"}>{pct(r.ok, r.calls)}</Badge> },
+              { key: "rate", ...head("rate", "成功率"), align: "right", render: (r) => <Badge tone={r.bad === 0 ? "ok" : "warn"}>{pct(r.ok, r.calls)}</Badge> },
               { key: "avg", ...head("avgMs", "平均耗时"), align: "right", render: (r) => <span className="whitespace-nowrap">{secs(r.avgMs)}</span> },
               { key: "speed", ...head("speed", "输出速度"), align: "right", render: (r) => <span className="whitespace-nowrap">{r.speedMs > 0 ? `${modelSpeed(r).toFixed(1)} tok/s` : "—"}</span> },
               { key: "cache", ...head("cache", "缓存"), align: "right", render: (r) => <span className="whitespace-nowrap">{r.tokensIn > 0 ? pct(r.tokensCached, r.tokensIn) : "—"}</span> },
               { key: "tok", ...head("tokens", "Token"), align: "right", render: (r) => <span className="num whitespace-nowrap" title={`输入 ${num(r.tokensIn)} · 输出 ${num(r.tokensOut)}`}>{compact(r.tokensIn + r.tokensOut)}</span> },
               { key: "cost", ...head("cost", "费用"), align: "right", render: (r) => (r.cost ? `${r.cost.toFixed(3)} 元` : <span className="text-ink-4">未返回</span>) },
-              { key: "bad", label: "失败", align: "right", render: (r) => <span className="whitespace-nowrap">{r.bad ? <span className="text-hot-ink">{num(r.bad)}</span> : <span className="text-ink-4">0</span>}</span> },
+              { key: "bad", label: "失败", align: "right", render: (r) => <span className="whitespace-nowrap">{r.bad ? <span className="text-ink-2">{num(r.bad)}</span> : <span className="text-ink-4">0</span>}</span> },
             ]}
           />
         )}
@@ -465,7 +465,7 @@ export function BoardPanel({ ops, runs }: { ops: Ops; runs: Runs | null }) {
       <div className="grid gap-5 xl:grid-cols-3">
         <Card title="队列与执行中">
           <div className="flex flex-wrap gap-2">
-            {ops.queue.map((q) => <Badge key={q.state} tone={q.state === "failed" ? "bad" : q.state === "active" ? "ok" : "muted"}>{STATE_LABEL[q.state] ?? q.state} {num(q.n)}</Badge>)}
+            {ops.queue.map((q) => <Badge key={q.state} tone={q.state === "failed" ? "warn" : q.state === "active" ? "ok" : "muted"}>{STATE_LABEL[q.state] ?? q.state} {num(q.n)}</Badge>)}
           </div>
           {ops.active.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-ink-3">
@@ -516,10 +516,10 @@ export function BoardPanel({ ops, runs }: { ops: Ops; runs: Runs | null }) {
           {runs?.jobs?.length ? (
             <DataTable dense rows={runs.jobs} rowKey={(j) => j.job} columns={[
               { key: "j", label: "任务", render: (j) => <span className="font-mono text-[12.5px]">{j.job}</span> },
-              { key: "s", label: "上次", render: (j) => <Badge tone={j.status === "failed" ? "bad" : j.status === "running" ? "warn" : "ok"}>{j.status === "failed" ? "失败" : j.status === "running" ? "运行中" : "成功"}</Badge> },
+              { key: "s", label: "上次", render: (j) => <Badge tone={j.status === "failed" ? "warn" : j.status === "running" ? "warn" : "ok"}>{j.status === "failed" ? "失败" : j.status === "running" ? "运行中" : "成功"}</Badge> },
               { key: "at", label: "时间", render: (j) => <span className="num whitespace-nowrap text-[12px]">{rel(j.started_at, now)}</span> },
               { key: "d", label: "耗时", align: "right", render: (j) => (j.started_at && j.finished_at ? secs(new Date(j.finished_at).getTime() - new Date(j.started_at).getTime()) : "—") },
-              { key: "f", label: "24h 失败", align: "right", render: (j) => (j.failed_24h ? <span className="text-hot-ink">{j.failed_24h}/{j.runs_24h}</span> : `0/${j.runs_24h}`) },
+              { key: "f", label: "24h 失败", align: "right", render: (j) => (j.failed_24h ? <span className="text-ink-2">{j.failed_24h}/{j.runs_24h}</span> : `0/${j.runs_24h}`) },
             ]} />
           ) : <div className="p-4"><Empty>没有定时任务的运行记录。</Empty></div>}
         </Card>
@@ -654,7 +654,7 @@ function PoolDialog({ edit, catalog, busy, onClose, onSave }: {
                     {i === 0 && <Badge tone="ok">首选</Badge>}
                     <button type="button" aria-label={`上移 ${m}`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded px-1.5 text-ink-3 disabled:opacity-30 hover:text-ink">↑</button>
                     <button type="button" aria-label={`下移 ${m}`} disabled={i === members.length - 1} onClick={() => move(i, 1)} className="rounded px-1.5 text-ink-3 disabled:opacity-30 hover:text-ink">↓</button>
-                    <button type="button" aria-label={`移除 ${m}`} onClick={() => remove(i)} className="rounded px-1.5 text-ink-4 hover:text-hot-ink">✕</button>
+                    <button type="button" aria-label={`移除 ${m}`} onClick={() => remove(i)} className="rounded px-1.5 text-ink-4 hover:text-ink">✕</button>
                   </div>
                 ))}
               </div>

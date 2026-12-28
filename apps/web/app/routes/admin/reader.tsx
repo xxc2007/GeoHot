@@ -92,9 +92,10 @@ function ItemLine({ row, extra }: { row: Row; extra: React.ReactNode }) {
   );
 }
 
-/** A stored millisecond stamp (read rows) as Beijing wall-clock text. */
-function stamp(ms: number | null): string {
-  return ms === null ? "—" : bj(new Date(ms).toISOString());
+/** A stored millisecond stamp (read rows) as Beijing wall-clock text; anything else is a dash. */
+function stamp(ms: unknown): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return "—";
+  return bj(new Date(ms).toISOString());
 }
 
 export default function ReaderAdmin({ loaderData }: Route.ComponentProps) {
@@ -172,7 +173,7 @@ export default function ReaderAdmin({ loaderData }: Route.ComponentProps) {
                   }
                 />
               ) : tab === "read" ? (
-                <ItemLine key={row.id} row={row} extra={<span>已读 {stamp((row as ReadRow).at)}</span>} />
+                <ItemLine key={`${tab}:${row.id}`} row={row} extra={<span>已读 {stamp((row as ReadRow).at)}</span>} />
               ) : (
                 <ItemLine
                   key={row.id}

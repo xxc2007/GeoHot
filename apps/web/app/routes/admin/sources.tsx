@@ -125,7 +125,7 @@ function SourceList({ data }: { data: ListData }) {
         <Stat label="正式采集" value={num(totals.enabled)} />
         <Stat label="备用候选" value={num(totals.reserves)} />
         <Stat label="备用可用" value={num(totals.ready)} tone={totals.ready ? "ok" : "warn"} />
-        <Stat label="失败" value={num(totals.failing)} tone={totals.failing ? "bad" : "ok"} />
+        <Stat label="失败" value={num(totals.failing)} tone={totals.failing ? "warn" : "ok"} />
       </div>
       {/* 2026-11-15 站长：2000 条信源、1000 正式、1000 备用，且要能自己调。
           2026-11-20 站长：上面的统计卡已经写清数量，这里不再重复抄一遍并集和上限；

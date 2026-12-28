@@ -9,6 +9,8 @@ const pages = [
   ["audit", "../app/features/admin/panels/audit.tsx"],
   ["feedback", "../app/routes/admin/feedback.tsx"],
   ["sources", "../app/routes/admin/sources.tsx"],
+  ["reader", "../app/routes/admin/reader.tsx"],
+  ["readers", "../app/routes/admin/readers.tsx"],
 ] as const;
 
 for (const [page, file] of pages) {

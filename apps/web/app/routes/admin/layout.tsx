@@ -28,14 +28,14 @@ export const meta: Route.MetaFunction = () => [{ title: `${SITE.name} 后台` },
 
 export const headers: Route.HeadersFunction = () => ({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
 
-const NAV: Array<{ group: string; items: Array<{ to: string; label: string; count?: keyof Counts; tone?: "bad" | "accent" }> }> = [
+const NAV: Array<{ group: string; items: Array<{ to: string; label: string; count?: keyof Counts }> }> = [
   {
     group: "内容",
     items: [
       { to: "/admin/content", label: "内容诊断" },
       // 2026-11-26：信源发现并入信源（?tab=discover），两个页面说的是一件事的两步。
       { to: "/admin/sources", label: "信源" },
-      { to: "/admin/feedback", label: "反馈", count: "feedback", tone: "accent" },
+      { to: "/admin/feedback", label: "反馈", count: "feedback" },
       { to: "/admin/readers", label: "读者" },
     ],
   },
@@ -52,7 +52,7 @@ const NAV: Array<{ group: string; items: Array<{ to: string; label: string; coun
   },
 ];
 
-function NavItem({ to, label, count, tone }: { to: string; label: string; count?: number; tone?: "bad" | "accent" }) {
+function NavItem({ to, label, count }: { to: string; label: string; count?: number }) {
   return (
     <NavLink to={to} reloadDocument={to === "/admin/magpie"} className="group relative block">
       {({ isActive }) => (
@@ -60,7 +60,7 @@ function NavItem({ to, label, count, tone }: { to: string; label: string; count?
           {isActive && <motion.span layoutId="admin-nav" className="absolute inset-0 rounded-control bg-surface shadow-sm ring-1 ring-line" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
           <span className="relative">{label}</span>
           {!!count && (
-            <span className={`num relative min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 ${tone === "bad" ? "bg-hot text-white" : "bg-accent-soft text-accent"}`}>{count}</span>
+            <span className="num relative min-w-5 rounded-full bg-accent-soft px-1.5 text-center text-[11px] font-semibold leading-5 text-accent">{count}</span>
           )}
         </span>
       )}
@@ -104,7 +104,7 @@ function AdminFrame({ me, counts, children }: { me?: AdminMe; counts: Counts; ch
               <div className="mb-1 px-3 text-[11.5px] font-medium tracking-wide text-ink-4">{g.group}</div>
               <div className="space-y-0.5">
                 {g.items.map((i) => (
-                  <NavItem key={i.to} to={i.to} label={i.label} count={i.count ? counts[i.count] : undefined} tone={i.tone} />
+                  <NavItem key={i.to} to={i.to} label={i.label} count={i.count ? counts[i.count] : undefined} />
                 ))}
               </div>
             </div>
