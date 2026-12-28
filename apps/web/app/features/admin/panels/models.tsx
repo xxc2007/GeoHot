@@ -82,7 +82,7 @@ export function ModelsPanel({ data: m }: { data: Models }) {
                   {c.current.model}
                   {/* A pool can list members that cannot serve (no key, no JSON mode). Showing only the
                       configured string would claim capacity that is not there. */}
-                  {c.current.serving !== c.current.model && <span className="text-hot-ink">（实际 {c.current.serving}）</span>}
+                  {c.current.serving !== c.current.model && <span className="text-amber-ink">（实际 {c.current.serving}）</span>}
                 </span>
                 <Badge tone={c.current.source === "admin" ? "accent" : "muted"}>{SOURCE_LABEL[c.current.source]}</Badge>
               </span>
@@ -121,7 +121,7 @@ export function ModelsPanel({ data: m }: { data: Models }) {
                     align: "right",
                     render: (u) => {
                       const rate = u.calls ? u.ok / u.calls : 0;
-                      return <span className={rate < 0.95 ? "text-hot-ink" : ""} title={`失败 ${u.failed} · 结果未知 ${u.unknown}`}>{`${Math.round(rate * 1000) / 10}%`}</span>;
+                      return <span className={rate < 0.95 ? "text-amber-ink" : ""} title={`失败 ${u.failed} · 结果未知 ${u.unknown}`}>{`${Math.round(rate * 1000) / 10}%`}</span>;
                     },
                   },
                   { key: "l", label: "耗时 p50 / p95", align: "right", render: (u) => <span className="whitespace-nowrap">{`${secs(u.p50)} / ${secs(u.p95)}`}</span> },
