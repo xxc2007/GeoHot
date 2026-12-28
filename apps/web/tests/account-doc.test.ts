@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { canonicalDoc, fingerprintOf, fingerprintsOf, fromDocPatch, mergeWithLocal, normalizeDoc } from "../app/lib/account-doc.ts";
+import { DEFAULT_AVATAR } from "@aihot/contracts/account";
 
 const savedAt = (day: number) => `2026-12-${String(day).padStart(2, "0")}T00:00:00.000Z`;
 const star = (id: string, title: string, day = 1) => ({
@@ -103,4 +104,42 @@ test("fingerprints change when a local item, read mark or preference changes", (
   assert.notEqual(fp1.read!.r2, fp3.read!.r2);
   const fp4 = fingerprintsOf({ ...base, prefs: { theme: "dark", timelineOrder: "desc" } });
   assert.notEqual(fp1.prefs!.theme, fp4.prefs!.theme);
+});
+
+test("nickname and avatar normalize, merge by time and clear like other preferences", () => {
+  const cloud = normalizeDoc({
+    v: 1,
+    prefs: { nickname: { t: 100, v: "旧昵称" }, avatar: { t: 100, v: "star:amber" } },
+  });
+  assert.equal(cloud.prefs!.nickname!.v, "旧昵称");
+  assert.equal(cloud.prefs!.avatar!.v, "star:amber");
+  // Values outside the fixed lists, and blank names, are dropped on both sides.
+  const rejected = normalizeDoc({ v: 1, prefs: { nickname: { t: 1, v: "   " }, avatar: { t: 1, v: "unicorn:pink" } } });
+  assert.deepEqual(Object.keys(rejected.prefs!), []);
+  const local = { stars: [], read: [], prefs: { theme: null, timelineOrder: "desc" as const, nickname: "阿樵", avatar: "leaf:moss" } };
+  const merged = mergeWithLocal(cloud, local, { prefs: { nickname: 500, avatar: 500 }, stars: {}, read: {} }, 1000);
+  assert.equal(merged.prefs!.nickname!.v, "阿樵");
+  assert.equal(merged.prefs!.avatar!.v, "leaf:moss");
+  const patch = fromDocPatch(merged);
+  assert.equal(patch.nickname, "阿樵");
+  assert.equal(patch.avatar, "leaf:moss");
+  // Clearing the name is a removal with a time, not the old name coming back.
+  const cleared = mergeWithLocal(merged, { stars: [], read: [], prefs: { theme: null, timelineOrder: "desc", nickname: null, avatar: "leaf:moss" } }, { prefs: { nickname: 900 }, stars: {}, read: {} }, 1000);
+  assert.equal(cleared.prefs!.nickname!.v, null);
+  assert.equal(fromDocPatch(cleared).nickname, null);
+});
+
+test("a snapshot from before the identity keys existed is not read as an edit", () => {
+  // Upgrading a browser that already had a sync snapshot: its stored fingerprints hold only theme and
+  // timelineOrder. Comparing that with a fresh snapshot (default avatar, no nickname) must not report
+  // a change, or the first sync would stamp a removal the other devices never made.
+  const quiet = fingerprintsOf({ stars: [], read: [], prefs: { theme: null, timelineOrder: "desc" } });
+  assert.deepEqual(Object.keys(quiet.prefs!).sort(), ["theme", "timelineOrder"]);
+  const named = fingerprintsOf({ stars: [], read: [], prefs: { theme: null, timelineOrder: "desc", nickname: "阿樵", avatar: "leaf:moss" } });
+  assert.equal(named.prefs!.nickname, "阿樵");
+  assert.equal(named.prefs!.avatar, "leaf:moss");
+  // Going back to the default avatar is the same as never choosing one.
+  const reset = fingerprintsOf({ stars: [], read: [], prefs: { theme: null, timelineOrder: "desc", nickname: "阿樵", avatar: DEFAULT_AVATAR } });
+  assert.equal(reset.prefs!.avatar, undefined);
+  assert.equal(reset.prefs!.nickname, "阿樵");
 });

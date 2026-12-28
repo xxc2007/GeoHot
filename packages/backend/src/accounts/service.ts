@@ -8,6 +8,8 @@ import {
   ACCOUNT_DOC_COLLECTIONS,
   ACCOUNT_DOC_LIMITS,
   ACCOUNT_PREF_KEYS,
+  isAvatarValue,
+  isNicknameValue,
   type AccountPurpose,
   type ReaderAccount,
 } from "@aihot/contracts/account";
@@ -92,6 +94,9 @@ function parsePurpose(raw: unknown): AccountPurpose {
 async function cleanupOldRows(): Promise<void> {
   await sql`DELETE FROM reader_login_codes WHERE created_at < now() - interval '2 days'`;
   await sql`DELETE FROM reader_sessions WHERE expires_at < now()`;
+  // 浏览记录有保留期：超过 ${HISTORY_RETENTION_DAYS} 天没有再次打开的条目由这里兜底清掉（写入时也会就
+  // 地裁剪，这一条只是防止某个账号长期不再上报时旧行一直留着）。
+  await sql`DELETE FROM reader_history WHERE last_opened_at < now() - (${HISTORY_RETENTION_DAYS} * interval '1 day')`;
 }
 
 // --- verification attempt window (per client address, in memory) ---
@@ -370,6 +375,13 @@ export type AccountSyncDoc = {
   prefs?: Record<string, { t: number; v: string | null }>;
 };
 
+function validPrefValue(key: string, value: string): boolean {
+  if (key === "theme") return value === "light" || value === "dark";
+  if (key === "timelineOrder") return value === "asc" || value === "desc";
+  if (key === "nickname") return isNicknameValue(value);
+  return isAvatarValue(value);
+}
+
 export function validateDoc(raw: unknown): AccountSyncDoc {
   if (!isPlainObject(raw) || raw.v !== 1) throw invalid("同步数据格式不正确。");
   const out: AccountSyncDoc = { v: 1 };
@@ -404,10 +416,11 @@ export function validateDoc(raw: unknown): AccountSyncDoc {
         if (!isPlainObject(entry) || !isEntryTime(entry.t)) throw invalid("偏好设置格式不正确。");
         const v = entry.v;
         if (v !== null) {
-          const ok = typeof v === "string" && (key === "theme" ? v === "light" || v === "dark" : v === "asc" || v === "desc");
-          if (!ok) throw invalid("偏好设置格式不正确。");
+          if (typeof v !== "string" || !validPrefValue(key, v)) throw invalid("偏好设置格式不正确。");
+          prefs[key] = { t: entry.t, v: key === "nickname" ? v.trim() : v };
+          continue;
         }
-        prefs[key] = { t: entry.t, v: v as string | null };
+        prefs[key] = { t: entry.t, v: null };
       }
       out.prefs = prefs;
     }
@@ -462,4 +475,99 @@ export async function putAccountData(accountId: string, rawBody: unknown): Promi
   const row = rows[0];
   if (!row) throw new AccountError(409, "conflict", "其他设备正在同步，稍后再试。", { retryAfter: 5 });
   return { revision: Number(row.revision), doc: row.doc };
+}
+
+// --- browsing history reported by signed-in readers -------------------------------------------
+// Only a signed-in reader reports here: the item id, when it was first and last opened, and how
+// many times. Reading seconds, the per-day buckets and the local list snapshot stay in the browser.
+// Rows are kept for 90 days and at most 500 per account — pruned on every write and again by
+// cleanupOldRows, so an account that stops reporting still loses old rows on the next cleanup.
+
+export const HISTORY_RETENTION_DAYS = 90;
+export const HISTORY_MAX_ROWS = 500;
+const HISTORY_REPORT_MAX = 200;
+
+export interface HistoryReportItem {
+  id: string;
+  first: number;
+  last: number;
+  visits: number;
+}
+
+export interface HistoryReport {
+  items: HistoryReportItem[];
+  remove: string[];
+  clear: boolean;
+}
+
+function readIdList(raw: unknown, field: string): string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw invalid(`${field}格式不正确。`);
+  if (raw.length > HISTORY_REPORT_MAX) throw new AccountError(413, "too_large", "一次上报的浏览记录太多了。");
+  const out: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== "string" || !ARTICLE_ID_PATTERN.test(value)) throw invalid(`${field}格式不正确。`);
+    out.push(value);
+  }
+  return out;
+}
+
+/** Validate one report: `items` are upserts (idempotent by max/least), `remove` are deletions. */
+export function validateHistoryReport(raw: unknown): HistoryReport {
+  if (!isPlainObject(raw)) throw invalid("浏览记录格式不正确。");
+  const remove = readIdList(raw.remove, "要移除的浏览记录");
+  const items: HistoryReportItem[] = [];
+  if (raw.items !== undefined) {
+    if (!Array.isArray(raw.items)) throw invalid("浏览记录格式不正确。");
+    if (raw.items.length > HISTORY_REPORT_MAX) throw new AccountError(413, "too_large", "一次上报的浏览记录太多了。");
+    for (const entry of raw.items) {
+      if (!isPlainObject(entry)) throw invalid("浏览记录格式不正确。");
+      const id = entry.id;
+      const first = entry.first;
+      const last = entry.last;
+      const visits = entry.visits;
+      if (typeof id !== "string" || !ARTICLE_ID_PATTERN.test(id)) throw invalid("浏览记录格式不正确。");
+      if (!isEntryTime(first) || !isEntryTime(last) || last < first) throw invalid("浏览记录时间不正确。");
+      if (typeof visits !== "number" || !Number.isInteger(visits) || visits < 1) throw invalid("浏览记录次数不正确。");
+      items.push({ id, first, last, visits: Math.min(visits, 100000) });
+    }
+  }
+  return { items, remove, clear: raw.clear === true };
+}
+
+/**
+ * Store what this account opened. Every field only moves forward (`least` first, `greatest` last and
+ * visits), so a retried or reordered report lands on the same row instead of double counting.
+ */
+export async function reportReaderHistory(accountId: string, rawBody: unknown): Promise<{ saved: number; removed: number }> {
+  const { items, remove, clear } = validateHistoryReport(rawBody);
+  if (!items.length && !remove.length && !clear) return { saved: 0, removed: 0 };
+  if (!admitSyncWrite(accountId)) throw new AccountError(429, "sync_limited", "同步太频繁，请稍后再试。", { retryAfter: 30 });
+  await sql.begin(async (tx) => {
+    if (clear) await tx`DELETE FROM reader_history WHERE account_id = ${accountId}`;
+    else if (remove.length) await tx`DELETE FROM reader_history WHERE account_id = ${accountId} AND article_id = ANY(${remove}::text[])`;
+    if (items.length) {
+      // to_timestamp keeps the millisecond the browser recorded, so the admin list orders by the
+      // reader's own clock like the local list does.
+      await tx`
+        INSERT INTO reader_history (account_id, article_id, first_opened_at, last_opened_at, visits)
+        SELECT ${accountId}, x.id, to_timestamp(x.first_at / 1000.0), to_timestamp(x.last_at / 1000.0), x.visits
+        FROM unnest(
+          ${items.map((i) => i.id)}::text[],
+          ${items.map((i) => i.first)}::bigint[],
+          ${items.map((i) => i.last)}::bigint[],
+          ${items.map((i) => i.visits)}::int[]
+        ) AS x(id, first_at, last_at, visits)
+        ON CONFLICT (account_id, article_id) DO UPDATE SET
+          first_opened_at = least(reader_history.first_opened_at, excluded.first_opened_at),
+          last_opened_at = greatest(reader_history.last_opened_at, excluded.last_opened_at),
+          visits = greatest(reader_history.visits, excluded.visits)`;
+    }
+    await tx`DELETE FROM reader_history WHERE account_id = ${accountId} AND last_opened_at < now() - (${HISTORY_RETENTION_DAYS} * interval '1 day')`;
+    await tx`
+      DELETE FROM reader_history WHERE account_id = ${accountId} AND article_id IN (
+        SELECT article_id FROM reader_history WHERE account_id = ${accountId}
+        ORDER BY last_opened_at DESC OFFSET ${HISTORY_MAX_ROWS})`;
+  });
+  return { saved: items.length, removed: remove.length };
 }

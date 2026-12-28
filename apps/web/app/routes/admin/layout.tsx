@@ -36,6 +36,7 @@ const NAV: Array<{ group: string; items: Array<{ to: string; label: string; coun
       // 2026-11-26：信源发现并入信源（?tab=discover），两个页面说的是一件事的两步。
       { to: "/admin/sources", label: "信源" },
       { to: "/admin/feedback", label: "反馈", count: "feedback", tone: "accent" },
+      { to: "/admin/readers", label: "读者" },
     ],
   },
   {

@@ -2,7 +2,7 @@
 // timestamped document, how the cloud copy and this browser's copy merge (newest entry per item
 // wins; a null entry is a removal), and how a merged document is read back. The same merge rules
 // come from @aihot/contracts/sync, ported from upstream AIHOT's accounts module.
-import { ACCOUNT_PREF_KEYS } from "@aihot/contracts/account";
+import { ACCOUNT_PREF_KEYS, DEFAULT_AVATAR, isAvatarValue, isNicknameValue } from "@aihot/contracts/account";
 import { ARTICLE_ID_PATTERN } from "@aihot/contracts/taxonomy";
 import { mergeEntries, readEntries, stableJson, type Entries } from "@aihot/contracts/sync";
 
@@ -23,6 +23,10 @@ export type TimelineValue = "desc" | "asc";
 export interface LocalPrefsValue {
   theme: ThemeValue;
   timelineOrder: TimelineValue;
+  /** The reader's own display name; absent or null means "use the email address". */
+  nickname?: string | null;
+  /** `mark:color` from the built-in avatar lists; absent means the default mark. */
+  avatar?: string | null;
 }
 
 export interface LocalReaderData {
@@ -47,6 +51,8 @@ export interface LocalDocPatch {
   read?: string[];
   theme?: ThemeValue;
   timelineOrder?: TimelineValue;
+  nickname?: string | null;
+  avatar?: string | null;
 }
 
 /** Mirrors local-state.ts limits (kept here so the merge logic stays pure and testable). */
@@ -96,6 +102,8 @@ export function normalizeDoc(raw: unknown): AccountDoc {
       if (v === null) prefs[key] = { t, v: null };
       else if (key === "theme" && (v === "light" || v === "dark")) prefs[key] = { t, v };
       else if (key === "timelineOrder" && (v === "asc" || v === "desc")) prefs[key] = { t, v };
+      else if (key === "nickname" && isNicknameValue(v)) prefs[key] = { t, v: v.trim() };
+      else if (key === "avatar" && isAvatarValue(v)) prefs[key] = { t, v };
     }
   }
   return { v: 1, stars: readStarsPart(obj.stars), read: readReadPart(obj.read), prefs };
@@ -123,6 +131,12 @@ export function fingerprintsOf(local: LocalReaderData): Record<string, Record<st
     theme: local.prefs.theme ?? "",
     timelineOrder: local.prefs.timelineOrder,
   };
+  // Identity keys exist only when they say something: a browser that never set a nickname or a
+  // non-default avatar keeps a snapshot without these keys, so the first sync after this version
+  // ships edits neither — instead of reading "no nickname here" as "remove the nickname another
+  // device set" and stamping that removal with the current time.
+  if (local.prefs.nickname) prefs.nickname = local.prefs.nickname;
+  if (local.prefs.avatar && local.prefs.avatar !== DEFAULT_AVATAR) prefs.avatar = local.prefs.avatar;
   return { stars, read, prefs };
 }
 
@@ -174,6 +188,16 @@ function localPrefsPart(prefs: LocalPrefsValue, stamps: Record<string, number>, 
   if (orderStamp !== undefined) part.timelineOrder = { t: orderStamp, v: prefs.timelineOrder };
   else if (prev.timelineOrder) part.timelineOrder = prev.timelineOrder;
   else if (prefs.timelineOrder !== "desc") part.timelineOrder = { t: now, v: prefs.timelineOrder };
+
+  const nicknameStamp = stamps.nickname;
+  if (nicknameStamp !== undefined) part.nickname = { t: nicknameStamp, v: prefs.nickname ?? null };
+  else if (prev.nickname) part.nickname = prev.nickname;
+  else if (prefs.nickname) part.nickname = { t: now, v: prefs.nickname };
+
+  const avatarStamp = stamps.avatar;
+  if (avatarStamp !== undefined) part.avatar = { t: avatarStamp, v: prefs.avatar ?? DEFAULT_AVATAR };
+  else if (prev.avatar) part.avatar = prev.avatar;
+  else if (prefs.avatar) part.avatar = { t: now, v: prefs.avatar };
   return part;
 }
 
@@ -214,6 +238,10 @@ export function fromDocPatch(doc: AccountDoc): LocalDocPatch {
     if (theme) patch.theme = theme.v === "light" || theme.v === "dark" ? theme.v : null;
     const order = doc.prefs.timelineOrder;
     if (order && (order.v === "asc" || order.v === "desc")) patch.timelineOrder = order.v;
+    const nickname = doc.prefs.nickname;
+    if (nickname) patch.nickname = isNicknameValue(nickname.v) ? nickname.v : null;
+    const avatar = doc.prefs.avatar;
+    if (avatar) patch.avatar = isAvatarValue(avatar.v) ? avatar.v : DEFAULT_AVATAR;
   }
   return patch;
 }

@@ -110,6 +110,21 @@ test("account routes: options, origin guard, cookie flags, data ETag/conflict, l
   assert.equal(stale.statusCode, 409);
   assert.equal(stale.json().code, "conflict");
 
+  const crossHistory = await app.inject({ method: "POST", url: "/api/site/account/history", headers: { origin: "https://evil.example", cookie }, payload: { items: [] } });
+  assert.equal(crossHistory.statusCode, 403);
+  const noCookieHistory = await app.inject({ method: "POST", url: "/api/site/account/history", headers: { origin }, payload: { items: [] } });
+  assert.equal(noCookieHistory.statusCode, 401);
+  const mismatchHistory = await app.inject({ method: "POST", url: "/api/site/account/history", headers: { origin, cookie, "x-reader-account": "00000000-0000-0000-0000-000000000000" }, payload: { items: [] } });
+  assert.equal(mismatchHistory.statusCode, 409);
+  assert.equal(mismatchHistory.json().code, "account_changed");
+  const history = await app.inject({
+    method: "POST", url: "/api/site/account/history", headers: { origin, cookie, "x-reader-account": account.id },
+    payload: { items: [{ id: "route-art", first: Date.now() - 1000, last: Date.now(), visits: 1 }] },
+  });
+  assert.equal(history.statusCode, 200);
+  assert.deepEqual(history.json(), { saved: 1, removed: 0 });
+  assert.equal(history.headers["cache-control"], "no-store");
+
   const logout = await app.inject({ method: "POST", url: "/api/site/account/logout", headers: { cookie, origin }, payload: {} });
   assert.equal(logout.statusCode, 204);
   assert.match(String(logout.headers["set-cookie"] ?? ""), /Max-Age=0/);

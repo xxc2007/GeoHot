@@ -20,6 +20,7 @@ import {
   getAccountData,
   putAccountData,
   readerSession,
+  reportReaderHistory,
   requestCode,
   verifyLoginCode,
 } from "@aihot/backend/accounts/service";
@@ -228,6 +229,77 @@ test("sync document: validated, optimistic revision, conflict and size limits", 
   await assert.rejects(putAccountData(account.id, { base: 2, doc: { v: 1, stars: manyStars } }), (error: unknown) => error instanceof AccountError && error.code === "too_large" && error.status === 413);
 });
 
+test("browsing history report: idempotent upsert, remove, clear, validation, retention and the 500-row cap", async () => {
+  const email = emailOf("history");
+  const { account } = await loginAccount(email, "203.0.113.21");
+  const base = Date.now() - 5_000;
+  const rowsOf = () =>
+    sql<{ article_id: string; first_opened_at: Date; last_opened_at: Date; visits: number }[]>`
+      SELECT article_id, first_opened_at, last_opened_at, visits FROM reader_history
+      WHERE account_id = ${account.id} ORDER BY article_id`;
+
+  assert.deepEqual(await reportReaderHistory(account.id, { items: [] }), { saved: 0, removed: 0 });
+  assert.deepEqual(
+    await reportReaderHistory(account.id, {
+      items: [
+        { id: "art-1", first: base, last: base + 1000, visits: 2 },
+        { id: "art-2", first: base + 5000, last: base + 6000, visits: 1 },
+      ],
+    }),
+    { saved: 2, removed: 0 },
+  );
+  let rows = await rowsOf();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0]!.article_id, "art-1");
+  assert.equal(new Date(rows[0]!.first_opened_at).getTime(), base);
+  assert.equal(new Date(rows[0]!.last_opened_at).getTime(), base + 1000);
+  assert.equal(rows[0]!.visits, 2);
+
+  // An older or retried report never moves a row backwards; a newer one moves it forward.
+  await reportReaderHistory(account.id, { items: [{ id: "art-1", first: base + 500, last: base + 500, visits: 1 }] });
+  rows = await rowsOf();
+  assert.equal(new Date(rows[0]!.first_opened_at).getTime(), base, "earliest first time wins");
+  assert.equal(new Date(rows[0]!.last_opened_at).getTime(), base + 1000, "latest last time wins");
+  assert.equal(rows[0]!.visits, 2, "largest visit count wins");
+  await reportReaderHistory(account.id, { items: [{ id: "art-1", first: base - 1000, last: base + 9000, visits: 4 }] });
+  rows = await rowsOf();
+  assert.equal(new Date(rows[0]!.first_opened_at).getTime(), base - 1000);
+  assert.equal(new Date(rows[0]!.last_opened_at).getTime(), base + 9000);
+  assert.equal(rows[0]!.visits, 4);
+
+  assert.deepEqual(await reportReaderHistory(account.id, { remove: ["art-2"] }), { saved: 0, removed: 1 });
+  assert.deepEqual((await rowsOf()).map((r) => r.article_id), ["art-1"]);
+
+  await reportReaderHistory(account.id, { items: [{ id: "art-3", first: base, last: base, visits: 1 }] });
+  assert.deepEqual(await reportReaderHistory(account.id, { clear: true }), { saved: 0, removed: 0 });
+  assert.equal((await rowsOf()).length, 0);
+
+  await assert.rejects(reportReaderHistory(account.id, { items: [{ id: "bad id!", first: base, last: base, visits: 1 }] }), (error: unknown) => error instanceof AccountError && error.code === "invalid_request");
+  await assert.rejects(reportReaderHistory(account.id, { items: [{ id: "art-1", first: base, last: base - 1, visits: 1 }] }), (error: unknown) => error instanceof AccountError && error.code === "invalid_request");
+  await assert.rejects(reportReaderHistory(account.id, { items: [{ id: "art-1", first: base, last: base, visits: 0 }] }), (error: unknown) => error instanceof AccountError && error.code === "invalid_request");
+  const tooMany = Array.from({ length: 201 }, (_, i) => ({ id: `x-${i}`, first: base, last: base, visits: 1 }));
+  await assert.rejects(reportReaderHistory(account.id, { items: tooMany }), (error: unknown) => error instanceof AccountError && error.code === "too_large" && error.status === 413);
+
+  // Rows older than the 90-day retention window are pruned on the next report.
+  await sql`
+    INSERT INTO reader_history (account_id, article_id, first_opened_at, last_opened_at, visits)
+    VALUES (${account.id}, 'old-row', now() - interval '91 days', now() - interval '91 days', 1)`;
+  await reportReaderHistory(account.id, { items: [{ id: "fresh", first: base, last: base, visits: 1 }] });
+  assert.deepEqual((await rowsOf()).map((r) => r.article_id), ["fresh"]);
+
+  // Beyond 500 rows, the oldest by last open time are dropped.
+  await sql`
+    INSERT INTO reader_history (account_id, article_id, first_opened_at, last_opened_at, visits)
+    SELECT ${account.id}, 'bulk-' || g, now() - (g * interval '1 minute'), now() - (g * interval '1 minute'), 1
+    FROM generate_series(1, 505) g`;
+  await reportReaderHistory(account.id, { items: [{ id: "newest", first: base, last: base, visits: 1 }] });
+  const countRows = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM reader_history WHERE account_id = ${account.id}`;
+  assert.equal(countRows[0]!.count, 500);
+  const capped = await rowsOf();
+  assert.ok(capped.some((r) => r.article_id === "bulk-1"), "newest bulk rows survive");
+  assert.ok(!capped.some((r) => r.article_id === "bulk-505" || r.article_id === "bulk-504"), "oldest rows dropped");
+});
+
 test("logout ends one session; logout-all ends every session; delete removes the account and its cloud data", async () => {
   const email = emailOf("sessions");
   const first = await loginAccount(email, "203.0.113.19");
@@ -240,6 +312,7 @@ test("logout ends one session; logout-all ends every session; delete removes the
   assert.ok(await readerSession(`${READER_SESSION_COOKIE}=${second.token}`));
 
   await putAccountData(second.account.id, { base: 0, doc: { v: 1, read: { r1: { t: 1, v: true } } } });
+  await reportReaderHistory(second.account.id, { items: [{ id: "del-me", first: Date.now(), last: Date.now(), visits: 1 }] });
   await ageCodes(email, 61);
   await requestCode({ email, purpose: "logout-all", ip: "203.0.113.19" });
   const logoutAllCode = codeFrom(mailbox[mailbox.length - 1]!.text);
@@ -254,8 +327,10 @@ test("logout ends one session; logout-all ends every session; delete removes the
   await deleteReaderAccount(email, deleteCode);
   const [accountRow] = await sql<{ id: string }[]>`SELECT id FROM reader_accounts WHERE email = ${email}`;
   const [dataRow] = await sql<{ account_id: string }[]>`SELECT account_id FROM reader_account_data WHERE account_id = ${second.account.id}`;
+  const [historyRow] = await sql<{ article_id: string }[]>`SELECT article_id FROM reader_history WHERE account_id = ${second.account.id}`;
   assert.equal(accountRow, undefined);
   assert.equal(dataRow, undefined);
+  assert.equal(historyRow, undefined);
 });
 
 test("without SMTP credentials mail sign-in reports off and refuses to send", async () => {

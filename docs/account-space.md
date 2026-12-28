@@ -45,7 +45,7 @@
 ### 3. 标签页
 
 - **概览**：左侧「最近浏览」「最近收藏」预览；右侧「近 7 天阅读」柱状图、「常看分类」占比条、「数据说明」。
-- **浏览记录**：按北京时间分组（今天 / 昨天 / 日期），每条显示打开时间、标题、来源、分类、阅读时长、浏览次数；可单条移除，清空前需二次确认；底部说明记录仅存本机。
+- **浏览记录**：按北京时间分组（今天 / 昨天 / 日期），每条显示打开时间、标题、来源、分类、阅读时长、浏览次数；可单条移除，清空前需二次确认；底部说明随登录态切换：未登录只在本机，登录后条目与打开时间记到账号（保留 90 天、每账号最多 500 条，阅读时长仍只在本机），登录状态下移除/清空会同步删除云端对应记录。
 - **收藏**：按收藏时间倒序显示标题、摘要、来源、发布时间、收藏时间；可取消收藏；提供「导入 / 导出与管理」进入原 `/starred` 页；已下架或仅摘要的条目保留原有提示。
 
 ### 4. 入口
@@ -57,8 +57,9 @@
 
 ## 数据模型与隐私边界
 
-- **浏览记录与阅读时长只保存在这台设备**（`localStorage` 键 `aihot-reading-history`），不进入账号同步文档，不上传云端；页面在概览与浏览记录底部都明确说明。
+- **浏览记录：未登录时只保存在这台设备**（`localStorage` 键 `aihot-reading-history`），不上传、不进入账号同步文档；登录后（`apps/web/app/lib/account.ts` 的 `reportHistory` / `flushHistory`）只上报 `id / first / last / visits` 四项到 `POST /api/site/account/history`，存进 `reader_history` 表：保留 90 天、每账号最多 500 条、单次最多 200 条、与同步文档共用每账号每分钟 60 次写入限额，服务端按 `least/greatest` 幂等合并。阅读时长、按日分桶、标题/来源/评分等列表快照仍只在本机。登录状态下移除单条或清空会发送 `remove` / `clear` 同步删除云端对应行；换账号登录时本机原账号的浏览记录会先清掉（与收藏、已读一致）。
 - 收藏、已读与偏好仍走原有账号同步（`stars` / `read` / `prefs`），本次没有改变服务端契约与合并规则。
+- **后台读者详情**：`GET /api/admin/readers/:id`（`packages/backend/src/admin/readers.ts` 的 `readerDetail`）与 `apps/web/app/routes/admin/reader.tsx` 只读展示单个账号的收藏（文档里的标题快照）、已读（文档 + 内容库标题）与浏览记录（`reader_history` + 内容库标题），按标签 100 条分页、无限滚动；`adminReadOrBusy` 只读包装，不写数据也不写审计。
 - 记录结构 `LocalHistoryItem`：
   - `id`、`title`、`sourceName`、`category`、`score`、`aiSelected`：打开时的快照；
   - `firstOpenedAt` / `lastOpenedAt` / `visits`：首次打开、最近打开与打开次数；
@@ -71,6 +72,9 @@
 ## 关键文件
 
 - `apps/web/app/routes/me.tsx`：页面本体（概览 / 浏览记录 / 收藏）。
+- `apps/web/app/lib/account.ts`：账号状态仓库、同步循环与浏览记录上报（`reportHistory` / `reportHistoryRemove` / `reportHistoryClear`）。
+- `packages/backend/src/accounts/service.ts`、`database/migrations/0134_reader_history.sql`：浏览记录上报校验、幂等合并、90 天保留期与每账号 500 条上限。
+- `packages/backend/src/admin/readers.ts`、`apps/web/app/routes/admin/reader.tsx`：后台读者详情页（收藏 / 已读 / 浏览记录，只读、仅管理员）。
 - `apps/web/app/lib/local-state.ts`：`getHistory` / `recordHistory` / `addReadingTime` / `addReadingTimeSync` / `removeHistoryItem` / `clearHistory` / `useHistory`。
 - `apps/web/app/lib/space-stats.ts`：纯统计函数（时长文案、连续天数、7 天柱、分类、按天分组），便于单测。
 - `apps/web/app/lib/i18n/pages/me.ts`：中英文案。
@@ -82,5 +86,7 @@
 
 - `apps/web/tests/space-stats.test.ts`：时长文案、总计/今日/连续天数/7 天柱/分类、>按天分组与日期标题。
 - `apps/web/tests/local-state.test.ts`：新增「browsing history records visits, reading time, removal and clearing」，覆盖去重排序、访问次数、时长累加、同步落盘与清空。
+- 后端 `tests/account-login.test.ts`：新增 `reportReaderHistory` 用例，覆盖幂等合并、remove / clear、保留期与 500 条上限、非法输入与注销级联删除。
+- 后端 `tests/account-routes.test.ts`：新增 `POST /api/site/account/history` 的同源校验、登录要求与账号一致性校验。
 - 既有 `account-doc.test.ts`、`login-poster-ui.test.ts` 保证账号同步与登录成功条不被破坏。
 - 本地浏览器验收：访客空态、已登录（模拟账号接口）桌面与手机截图、三个标签页、清空二次确认、从账号面板进入我的空间、条目页打开后记录浏览与阅读时长。
