@@ -7,6 +7,8 @@ import { deployBase } from "@aihot/contracts/http-policy";
 import { config } from "@aihot/backend/config";
 import { etagMatches, sendProblem } from "../http/respond.ts";
 import { accountLoginAvailable } from "@aihot/backend/accounts/mail";
+import { uploadReaderAvatar } from "@aihot/backend/accounts/avatar";
+import { findAvatarOwner, isValidAvatarFileName, readAvatarFile } from "@aihot/backend/accounts/avatar-store";
 import {
   AccountError,
   SESSION_DAYS,
@@ -72,7 +74,25 @@ function problem(req: FastifyRequest, reply: FastifyReply, error: unknown) {
   return sendProblem(req, reply, { status: 503, code: "temporarily_unavailable", detail: "服务暂时繁忙，请稍后再试。", retryAfter: 30 });
 }
 
+async function avatarUploadFromBody(raw: unknown, contentType: string): Promise<{ data: Buffer; declaredType: string | null }> {
+  if (!Buffer.isBuffer(raw)) throw new AccountError(400, "invalid_request", "头像上传格式不正确。");
+  let form: FormData;
+  try {
+    form = await new Response(raw as Buffer<ArrayBuffer>, { headers: { "content-type": contentType } }).formData();
+  } catch {
+    throw new AccountError(400, "invalid_request", "头像上传格式不正确。");
+  }
+  const file = form.get("avatar");
+  if (!(file instanceof File)) throw new AccountError(400, "invalid_request", "请选择要上传的图片。");
+  return { data: Buffer.from(await file.arrayBuffer()), declaredType: file.type || null };
+}
+
 export function registerAccount(app: FastifyInstance) {
+  // The feedback route registers the same buffer parser on the shared app; keep this guard so a
+  // different route registration order in tests never throws FST_ERR_CTP_ALREADY_PRESENT.
+  if (!app.hasContentTypeParser("multipart/form-data")) {
+    app.addContentTypeParser("multipart/form-data", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
+  }
   app.get("/api/site/account/options", async (_req, reply) => {
     return reply.header("Cache-Control", "no-store").send({ mail: accountLoginAvailable() });
   });
@@ -193,5 +213,37 @@ export function registerAccount(app: FastifyInstance) {
     } catch (error) {
       return problem(req, reply, error);
     }
+  });
+
+  // Upload a custom avatar: signed-in reader only, multipart field `avatar`. The server re-encodes
+  // every image to a 512x512 WebP and returns the opaque `img:<file>` reference for the sync doc.
+  app.post("/api/site/account/avatar", { bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    if (!sameOrigin(req)) return sendProblem(req, reply, { status: 403, code: "forbidden", detail: "请求来源不被允许。" });
+    try {
+      const session = await accountFor(req, reply);
+      if (!session) return reply;
+      const input = await avatarUploadFromBody(req.body, String(req.headers["content-type"] ?? ""));
+      return reply.send(await uploadReaderAvatar(session.account.id, input));
+    } catch (error) {
+      return problem(req, reply, error);
+    }
+  });
+
+  // Public avatar image route: unguessable random file name, immutable cache because a replacement
+  // always gets a new URL. The database row is checked before reading the file, so deleting an
+  // avatar or an account makes the old URL 404 immediately.
+  app.get("/api/site/avatars/:file", async (req, reply) => {
+    const file = String((req.params as { file?: string }).file ?? "");
+    if (!isValidAvatarFileName(file)) return reply.code(404).header("Cache-Control", "no-store").send();
+    const owner = await findAvatarOwner(file);
+    if (!owner) return reply.code(404).header("Cache-Control", "no-store").send();
+    const data = await readAvatarFile(file);
+    if (!data) return reply.code(404).header("Cache-Control", "no-store").send();
+    return reply
+      .header("Content-Type", "image/webp")
+      .header("Cache-Control", "public, max-age=31536000, immutable")
+      .header("X-Content-Type-Options", "nosniff")
+      .send(data);
   });
 }

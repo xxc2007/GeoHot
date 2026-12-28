@@ -8,8 +8,10 @@ import {
   ACCOUNT_DOC_COLLECTIONS,
   ACCOUNT_DOC_LIMITS,
   ACCOUNT_PREF_KEYS,
+  DEFAULT_AVATAR,
   isAvatarValue,
   isNicknameValue,
+  uploadedAvatarFile,
   type AccountPurpose,
   type ReaderAccount,
 } from "@aihot/contracts/account";
@@ -18,6 +20,7 @@ import { sql, type Tx } from "../db.ts";
 import { parseCookies } from "../admin/auth.ts";
 import { sha256 } from "../lib/ids.ts";
 import { accountLoginAvailable, sendAccountCodeEmail } from "./mail.ts";
+import { removeAvatarFile } from "./avatar-store.ts";
 
 export const READER_SESSION_COOKIE = "geohot_reader";
 export const SESSION_DAYS = 90;
@@ -97,6 +100,17 @@ async function cleanupOldRows(): Promise<void> {
   // 浏览记录有保留期：超过 ${HISTORY_RETENTION_DAYS} 天没有再次打开的条目由这里兜底清掉（写入时也会就
   // 地裁剪，这一条只是防止某个账号长期不再上报时旧行一直留着）。
   await sql`DELETE FROM reader_history WHERE last_opened_at < now() - (${HISTORY_RETENTION_DAYS} * interval '1 day')`;
+  // Uploaded avatars that were never referenced by the sync document (or were replaced during a
+  // failed sync) are swept after a day; files are removed after their rows are deleted.
+  const orphans = await sql<{ file_name: string }[]>`
+    SELECT v.file_name FROM reader_avatars v
+    LEFT JOIN reader_account_data d ON d.account_id = v.account_id
+    WHERE v.updated_at < now() - interval '1 day'
+      AND COALESCE(d.doc->'prefs'->'avatar'->>'v', '') <> ('img:' || v.file_name)`;
+  for (const row of orphans) {
+    await sql`DELETE FROM reader_avatars WHERE file_name = ${row.file_name}`;
+    await removeAvatarFile(row.file_name).catch(() => {});
+  }
 }
 
 // --- verification attempt window (per client address, in memory) ---
@@ -319,11 +333,15 @@ export async function deleteReaderAccount(emailInput: unknown, codeInput: unknow
   const outcome = await sql.begin(async (tx) => {
     const consumed = await consumeCodeInTx(tx, email, "delete", code, now);
     if (!consumed.ok) return consumed;
+    // Collect the avatar file before the cascade removes its reader_avatars row.
+    const avatars = await tx<{ file_name: string }[]>`
+      SELECT v.file_name FROM reader_avatars v JOIN reader_accounts a ON a.id = v.account_id WHERE a.email = ${email}`;
     await tx`DELETE FROM reader_accounts WHERE email = ${email}`;
     await tx`DELETE FROM reader_login_codes WHERE email = ${email}`;
-    return { ok: true as const };
+    return { ok: true as const, avatarFiles: avatars.map((row) => row.file_name) };
   });
   if (!outcome.ok) throw outcome.error;
+  for (const file of outcome.avatarFiles) await removeAvatarFile(file).catch(() => {});
 }
 
 // --- sync document ---
@@ -449,12 +467,46 @@ function admitSyncWrite(accountId: string, now = Date.now()): boolean {
   return true;
 }
 
+async function settleDocAvatar(accountId: string, doc: AccountSyncDoc): Promise<AccountSyncDoc> {
+  const prefs = doc.prefs;
+  if (!prefs) return doc;
+  const entry = prefs.avatar;
+  if (!entry || entry.v === null) return doc;
+  const file = uploadedAvatarFile(entry.v);
+  if (!file) return doc;
+  const [row] = await sql<{ account_id: string }[]>`
+    SELECT account_id::text AS account_id FROM reader_avatars WHERE file_name = ${file}`;
+  if (row?.account_id === accountId) return doc;
+  if (row) throw invalid("头像图片不属于当前账号。");
+  // A stale image reference from an older device (already replaced or deleted) becomes the built-in
+  // default instead of rejecting the whole sync; the device that uploaded the new file still wins
+  // on its own newer timestamp.
+  return { ...doc, prefs: { ...prefs, avatar: { t: entry.t, v: DEFAULT_AVATAR } } };
+}
+
+async function removeAvatarIfUnused(accountId: string, doc: AccountSyncDoc, previousAvatar: string | null): Promise<void> {
+  const [row] = await sql<{ file_name: string }[]>`
+    SELECT file_name FROM reader_avatars WHERE account_id = ${accountId}`;
+  if (!row) return;
+  const avatar = doc.prefs?.avatar?.v;
+  if (typeof avatar === "string" && uploadedAvatarFile(avatar) === row.file_name) return;
+  // Delete only when the document that was stored before this write referenced this exact file:
+  // a stale sync from another device (still carrying an older built-in/uploaded value) must not
+  // delete a file that was just uploaded and is about to be referenced by its own sync.
+  const previousFile = typeof previousAvatar === "string" ? uploadedAvatarFile(previousAvatar) : null;
+  if (previousFile !== row.file_name) return;
+  await sql`DELETE FROM reader_avatars WHERE account_id = ${accountId} AND file_name = ${row.file_name}`;
+  await removeAvatarFile(row.file_name);
+}
+
 export async function putAccountData(accountId: string, rawBody: unknown): Promise<{ revision: number; doc: unknown }> {
   if (!isPlainObject(rawBody)) throw invalid("同步数据格式不正确。");
   const base = rawBody.base;
   if (typeof base !== "number" || !Number.isInteger(base) || base < 0) throw invalid("同步版本号不正确。");
   if (!admitSyncWrite(accountId)) throw new AccountError(429, "sync_limited", "同步太频繁，请稍后再试。", { retryAfter: 30 });
-  const doc = validateDoc(rawBody.doc);
+  const doc = await settleDocAvatar(accountId, validateDoc(rawBody.doc));
+  const [previous] = await sql<{ avatar: string | null }[]>`
+    SELECT doc->'prefs'->'avatar'->>'v' AS avatar FROM reader_account_data WHERE account_id = ${accountId}`;
   const bytes = Buffer.byteLength(JSON.stringify(doc), "utf8");
   const docJson = sql.json(doc as never);
 
@@ -474,6 +526,7 @@ export async function putAccountData(accountId: string, rawBody: unknown): Promi
   }
   const row = rows[0];
   if (!row) throw new AccountError(409, "conflict", "其他设备正在同步，稍后再试。", { retryAfter: 5 });
+  await removeAvatarIfUnused(accountId, doc, previous?.avatar ?? null).catch(() => {});
   return { revision: Number(row.revision), doc: row.doc };
 }
 

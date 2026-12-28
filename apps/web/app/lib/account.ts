@@ -4,7 +4,7 @@
 // merged entry by entry with the cloud document (newest change wins, removals carry a timestamp),
 // so a first sign-in or a second device never drops existing data.
 import { useSyncExternalStore } from "react";
-import { ACCOUNT_DOC_COLLECTIONS, DEFAULT_AVATAR, type AccountPurpose, type ReaderAccount } from "@aihot/contracts/account";
+import { ACCOUNT_DOC_COLLECTIONS, DEFAULT_AVATAR, isUploadedAvatarValue, type AccountPurpose, type ReaderAccount } from "@aihot/contracts/account";
 import { publicPath } from "./public-path.ts";
 import {
   applySyncedLocal,
@@ -17,6 +17,8 @@ import {
   getThemePreference,
   getTimelineOrder,
   resolvedTheme,
+  setAvatar,
+  setNickname,
   subscribeHistory,
   subscribeLocalData,
 } from "./local-state.ts";
@@ -576,6 +578,52 @@ export async function reportHistoryClear(): Promise<void> {
   if (await postHistory({ clear: true })) historySent.clear();
 }
 
+/** Upload a prepared (512px WebP) avatar for the signed-in reader; resolves to the sync-doc reference. */
+export async function uploadReaderAvatar(blob: Blob): Promise<string> {
+  const stored = signedInAccount();
+  if (typeof window === "undefined" || !stored) {
+    throw new AccountApiError(401, { code: "unauthorized", detail: "请先登录账号。" });
+  }
+  const form = new FormData();
+  form.append("avatar", blob, "avatar.webp");
+  let res: Response;
+  try {
+    res = await fetch(publicPath("/api/site/account/avatar"), {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { accept: "application/json", "x-reader-account": stored.account },
+      body: form,
+    });
+  } catch {
+    throw new AccountApiError(0, { code: "network", detail: "网络暂时不可用，请稍后再试。" });
+  }
+  const text = await res.text().catch(() => "");
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+  if (!res.ok) {
+    const p = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+    const error = new AccountApiError(res.status, {
+      code: typeof p.code === "string" ? p.code : "request_failed",
+      detail: typeof p.detail === "string" ? p.detail : `HTTP ${res.status}`,
+      ...(typeof p.retryAfter === "number" ? { retryAfter: p.retryAfter } : {}),
+    });
+    if (res.status === 401) markSignedOut();
+    throw error;
+  }
+  const avatar = body && typeof body === "object" ? (body as { avatar?: unknown }).avatar : null;
+  if (typeof avatar !== "string" || !isUploadedAvatarValue(avatar)) {
+    throw new AccountApiError(502, { code: "request_failed", detail: "上传响应不完整，请稍后再试。" });
+  }
+  return avatar;
+}
+
 async function refreshOptions(): Promise<void> {
   try {
     const res = await api("/options");
@@ -689,6 +737,9 @@ export async function verifyAccountCode(email: string, code: string): Promise<vo
     try {
       await applySyncedLocal({ stars: [], read: [] });
       await clearHistory();
+      // Identity is account-linked too: do not show (or upload) the previous account's avatar or name.
+      setNickname(null);
+      setAvatar(DEFAULT_AVATAR);
     } finally {
       applying = false;
     }
@@ -743,6 +794,8 @@ export async function confirmAccountAction(purpose: "logout-all" | "delete", ema
     state.cached = null;
     writeJson(STATE_KEY, null);
     writeJson(DOC_KEY, null);
+    // The uploaded avatar file is deleted with the account; do not keep a dangling image URL locally.
+    if (isUploadedAvatarValue(getAvatar())) setAvatar(DEFAULT_AVATAR);
   }
   resetHistoryState();
   setSyncState("idle", null, null);
