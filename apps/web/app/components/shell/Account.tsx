@@ -18,6 +18,8 @@ import {
 } from "../../lib/account.ts";
 import { localeAppPath, useLocale } from "../../lib/i18n.ts";
 import { copy as copySet, type AccountCopy } from "../../lib/i18n/account.ts";
+import { accountEntryText } from "../../lib/account-entry.ts";
+import { useNickname } from "../../lib/local-state.ts";
 import { focusWhenReady, returnFocus } from "../../lib/focus-when-ready.ts";
 import { Presence } from "../ui/Presence.tsx";
 import { buttonClass } from "../ui/Controls.tsx";
@@ -67,13 +69,15 @@ function clock(ms: number, locale: "zh" | "en"): string {
   }
 }
 
-/** Sidebar button: "Sign in / sync" when anonymous, the account email (with a status dot) when signed in. */
+/** Sidebar button: "Sign in / sync" when anonymous, the reader's nickname (falling back to the account
+ *  email) with a status dot when signed in. Reads useNickname() — the same store as the My Space title —
+ *  so renaming there re-renders this entry immediately without a reload. */
 export function AccountSidebarButton() {
   const view = useAccount();
+  const nickname = useNickname();
   const locale = useLocale();
   const c = copySet[locale];
-  const label = view.signedIn ? view.email ?? c.entryAccount : c.entrySignIn;
-  const title = view.signedIn ? `${c.entryAccount}：${view.email ?? ""}` : c.entrySignIn;
+  const { label, title } = accountEntryText(view, nickname, c);
   const dot = view.pending || view.status === "offline" || view.status === "error" ? "bg-amber" : view.status === "syncing" ? "bg-accent" : "bg-ok";
   return (
     <button
