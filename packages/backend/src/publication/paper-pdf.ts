@@ -904,14 +904,21 @@ export async function resolvePaperPdf(input: PaperPdfInput, deps: PaperPdfDeps =
         }
 
         // Fallback: Semantic Scholar's openAccessPdf when Unpaywall's links did not yield a PDF.
-        const s2 = await lookupSemanticScholar(doi, deps);
-        if (s2.kind === "found" && s2.pdfUrl) {
-          const s2Outcome = await tryCandidates([{ url: s2.pdfUrl, source: "semantic_scholar", license: s2.license, hostType: null }], deps);
-          if (s2Outcome.ok && s2Outcome.link) return availableResolution(base, s2Outcome.link);
-          if (s2Outcome.transient) errors.push(s2Outcome.reason ?? "network");
-          else definitiveNone = true;
-        } else if (s2.kind === "error") {
-          errors.push(s2.reason);
+        // If every Unpaywall candidate pointed at a known publisher wall and failed, S2 would only
+        // hand back the same walled host; skip that lookup and cache the item as none.
+        const walledOnly = candidates.length > 0 && candidates.every((c) => isWalledPublisherHost(c.url));
+        if (!walledOnly) {
+          const s2 = await lookupSemanticScholar(doi, deps);
+          if (s2.kind === "found" && s2.pdfUrl) {
+            const s2Outcome = await tryCandidates([{ url: s2.pdfUrl, source: "semantic_scholar", license: s2.license, hostType: null }], deps);
+            if (s2Outcome.ok && s2Outcome.link) return availableResolution(base, s2Outcome.link);
+            if (s2Outcome.transient) errors.push(s2Outcome.reason ?? "network");
+            else definitiveNone = true;
+          } else if (s2.kind === "error") {
+            errors.push(s2.reason);
+          }
+        } else {
+          definitiveNone = true;
         }
         if (!definitiveNone && errors.length) return makeError(base, errors[0]!);
         return { ...base, status: "none", reason: "no_direct_pdf" };

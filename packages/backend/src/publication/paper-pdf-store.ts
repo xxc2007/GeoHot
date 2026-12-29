@@ -172,7 +172,7 @@ export async function refreshPendingPaperPdfs(opts: RefreshPaperPdfOptions = {})
     ? { ...opts.deps }
     : { paceUnpaywall: createPacer(280), paceS2: createPacer(1100), paceCrossref: createPacer(150), ...opts.deps };
 
-  const concurrency = Math.max(1, Math.min(opts.concurrency ?? 1, 4));
+  const concurrency = Math.max(1, Math.min(opts.concurrency ?? 1, 8));
   let cursor = 0;
   const worker = async () => {
     while (true) {

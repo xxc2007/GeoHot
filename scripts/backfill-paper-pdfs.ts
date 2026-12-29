@@ -28,8 +28,8 @@ if (!Number.isInteger(limit) || limit < 0) {
   process.exit(2);
 }
 const concurrency = Number(values.concurrency);
-if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) {
-  console.error(`--concurrency 必须是 1-4 的整数（礼貌上限；收到 ${values.concurrency}）`);
+if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
+  console.error(`--concurrency 必须是 1-8 的整数（API 礼貌节流由内置 pacer 保证；收到 ${values.concurrency}）`);
   process.exit(2);
 }
 const batchSize = Number(values["batch-size"]);
