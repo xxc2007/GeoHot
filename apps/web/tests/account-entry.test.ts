@@ -1,9 +1,11 @@
-// 侧栏左下角账号入口的显示名：已登录用昵称（与「我的空间」标题同源），无昵称回退邮箱。
+// 侧栏左下角账号入口：已登录用昵称 + 头像（与「我的空间」同源），无昵称回退邮箱；未登录保留登录入口。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { accountEntryText } from "../app/lib/account-entry.ts";
+import { accountEntryAvatar, accountEntryText } from "../app/lib/account-entry.ts";
 import { copy as accountCopy } from "../app/lib/i18n/account.ts";
-import { getNickname, setNickname } from "../app/lib/local-state.ts";
+import { getAvatar, getNickname, setAvatar, setNickname } from "../app/lib/local-state.ts";
+
+const UPLOADED = "img:cccccccccccccccccccccccccccccccc.webp";
 
 test("signed-in sidebar entry shows the nickname and falls back to the email", () => {
   for (const lang of ["zh", "en"] as const) {
@@ -26,7 +28,14 @@ test("signed-in sidebar entry shows the nickname and falls back to the email", (
   }
 });
 
-test("renaming in My Space updates the sidebar reading of the same nickname store without a reload", async () => {
+test("signed-in sidebar entry shows the reader's avatar; anonymous keeps the sign-in glyph", () => {
+  assert.equal(accountEntryAvatar({ signedIn: true }, "star:amber"), "star:amber");
+  assert.equal(accountEntryAvatar({ signedIn: true }, UPLOADED), UPLOADED);
+  assert.equal(accountEntryAvatar({ signedIn: false }, UPLOADED), null);
+  assert.equal(accountEntryAvatar({ signedIn: false }, "star:amber"), null);
+});
+
+test("renaming or changing the avatar in My Space updates the sidebar reading the same stores without a reload", () => {
   const values = new Map<string, string>();
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -44,6 +53,12 @@ test("renaming in My Space updates the sidebar reading of the same nickname stor
     assert.equal(accountEntryText(view, getNickname(), accountCopy.zh).label, "新昵称");
     setNickname(null);
     assert.equal(accountEntryText(view, getNickname(), accountCopy.zh).label, "xxc2007@example.com");
+
+    setAvatar("star:amber");
+    assert.equal(getAvatar(), "star:amber");
+    assert.equal(accountEntryAvatar(view, getAvatar()), "star:amber");
+    setAvatar(UPLOADED);
+    assert.equal(accountEntryAvatar(view, getAvatar()), UPLOADED);
   } finally {
     if (previous) Object.defineProperty(globalThis, "window", previous);
     else Reflect.deleteProperty(globalThis, "window");

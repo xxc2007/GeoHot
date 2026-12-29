@@ -1,6 +1,29 @@
 {
-  "latestVersion": "2026-12-29T17:05",
+  "latestVersion": "2026-12-29T23:05",
   "releases": [
+    {
+      "date": "2026-12-29",
+      "time": "23:05",
+      "major": false,
+      "kind": "优化",
+      "title": "侧栏账号入口显示头像",
+      "body": [
+        "侧栏左下角账号入口在昵称前显示读者头像，上传照片与内置头像都与「我的空间」一致；未登录仍显示登录图标。",
+        "在「我的空间」更换头像或修改昵称后，侧栏无需刷新即可同步更新。"
+      ],
+      "en": {
+        "title": "Sidebar account entry shows your avatar",
+        "body": [
+          "The account entry at the bottom left now shows the reader's avatar before the nickname, matching My Space for uploaded photos and built-in marks; signed-out visitors keep the sign-in icon.",
+          "Changing the avatar or nickname in My Space updates the sidebar immediately without a reload."
+        ]
+      },
+      "tags": [
+        "account",
+        "web",
+        "profile"
+      ]
+    },
     {
       "date": "2026-12-29",
       "time": "17:05",
