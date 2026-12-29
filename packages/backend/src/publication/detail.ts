@@ -36,6 +36,11 @@ interface DetailRow extends ItemRow {
   english_copy_ready: boolean;
   /** 英文正文就绪（`readiness-en.ts`，strict + english 的成员门）。 */
   english_ready: boolean;
+  /** 已校验的前沿地理论文 OA PDF（article_paper_pdfs；页面仅在 status=available 时收到该字段）。 */
+  paper_pdf_status: string | null;
+  paper_pdf_url: string | null;
+  paper_pdf_source: string | null;
+  paper_pdf_license: string | null;
 }
 
 export type DetailResult =
@@ -92,9 +97,11 @@ async function loadRow(id: string, preparingMedia = false, now = new Date(), nee
       a.revision AS article_revision, a.media AS preparation_media, tr.revision AS tr_revision, a.body_html, a.body_text, a.body_status, tr.body_html AS tr_html, tr.complete AS tr_complete,
       r.body_quality_status,
       (CASE WHEN ${englishCopyCondition()} THEN true ELSE false END) AS english_copy_ready,
-      (CASE WHEN ${needEnglishReady ? englishReadyCondition(now) : sql`false`} THEN true ELSE false END) AS english_ready
+      (CASE WHEN ${needEnglishReady ? englishReadyCondition(now) : sql`false`} THEN true ELSE false END) AS english_ready,
+      pp.status AS paper_pdf_status, pp.pdf_url AS paper_pdf_url, pp.pdf_source AS paper_pdf_source, pp.pdf_license AS paper_pdf_license
     ${ITEM_FROM}
       LEFT JOIN article_workflow_readiness r ON r.article_id = p.article_id
+      LEFT JOIN article_paper_pdfs pp ON pp.article_id = p.article_id
     WHERE p.article_id = ${id} ${preparingMedia ? sql`` : sql`AND ${pageGate(now)}`}`;
   return row ?? null;
 }
@@ -130,6 +137,19 @@ export function loadItemDetail(id: string, nowOrOptions: Date | { lang?: SiteLan
 /** Worker-only input for prewarming before release. Never exposed by a public route or parameter. */
 export function loadItemForMediaPreparation(id: string): Promise<DetailResult> {
   return buildItemDetail(id, new Date(), true, "zh");
+}
+
+/** Only a verified PDF of a frontier item leaves the read layer; everything else is omitted. */
+function paperPdfView(row: DetailRow): NonNullable<ItemDetail["paperPdf"]> | undefined {
+  if (row.category !== "frontier" || row.paper_pdf_status !== "available" || !row.paper_pdf_url) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(row.paper_pdf_url);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
+  return { url: parsed.toString(), source: row.paper_pdf_source ?? "publisher", license: row.paper_pdf_license ?? null };
 }
 
 async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, lang: SiteLang = "zh"): Promise<DetailResult> {
@@ -174,6 +194,7 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
     // strict 的 /en 上，全文来源即使中文工作流未就绪，也给摘要页：标题、摘要、来源、原文入口
     // 都是已公开的引用，缺的只是英文全文；这比 404 更能让读者判断有没有英文版。
     if (row.source_fulltext && !bodyDirty && !englishGrade) return { kind: "not_found" };
+    const paperPdf = paperPdfView(row);
     const detail: ItemDetail = {
       ...summary,
       reason: null,
@@ -187,6 +208,7 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
       relatedStories: [],
       indexable: false,
       markdownAvailable: false,
+      ...(paperPdf ? { paperPdf } : {}),
       group: null,
       topics,
       media: videoMedia(row.media),
@@ -267,6 +289,7 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
     }
   }
 
+  const paperPdf = paperPdfView(row);
   const detail: ItemDetail = {
     ...summary,
     readingMode: "full",
@@ -277,6 +300,7 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
     relatedStories: relatedVisible,
     indexable: row.indexable,
     markdownAvailable: markdownAvailable(row, now, pageReady),
+    ...(paperPdf ? { paperPdf } : {}),
     group,
     topics,
     media: videoMedia(row.media),

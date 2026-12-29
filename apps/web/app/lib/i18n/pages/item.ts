@@ -117,6 +117,8 @@ const zh = {
 
   /** 文末来源行的前缀（冒号随语言走）。 */
   sourceLabel: "来源：",
+  /** 前沿地理学术论文条目文末的「下载原论文 PDF」：只在有已校验的 OA 直链时出现。 */
+  downloadPaperPdf: "下载原论文 PDF",
   relatedTitle: "相关事件",
 
   /** 面包屑（JSON-LD）里两级站内落点的名字，与 nav.ts 的用词一致。 */
@@ -201,6 +203,7 @@ const en: typeof zh = {
   noZhDraftNotice: "This item has no Chinese draft yet, so the title and summary below are in the original language. Lists, picks and daily briefs on this site only include items with a Chinese draft, which is why it is missing there.",
 
   sourceLabel: "Source: ",
+  downloadPaperPdf: "Download original paper (PDF)",
   relatedTitle: "Related events",
 
   crumbSelected: "Selected",

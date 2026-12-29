@@ -1,6 +1,33 @@
 {
-  "latestVersion": "2026-12-28T21:20",
+  "latestVersion": "2026-12-28T23:55",
   "releases": [
+    {
+      "date": "2026-12-28",
+      "time": "23:55",
+      "major": false,
+      "kind": "新增",
+      "title": "前沿论文可下载原论文 PDF",
+      "body": [
+        "「前沿地理」中信息源为学术论文的条目，正文末尾新增「下载原论文 PDF」：只显示已校验可直接打开或下载的合法开放获取 PDF。",
+        "入口来自 arXiv、Copernicus、Frontiers、PLOS、Pensoft、EarthArXiv、中文期刊与 Unpaywall，不绕过付费墙。",
+        "没有合法 OA 直链的条目不显示按钮或占位；论文标识与 PDF 地址缓存在服务器并定期复核，阅读时不请求外部接口。"
+      ],
+      "en": {
+        "title": "Original paper PDFs on frontier items",
+        "body": [
+          "Frontier items whose source is an academic paper now show \"Download original paper (PDF)\" at the end of the item, only for verified open-access PDFs that open or download directly.",
+          "Links come from arXiv, Copernicus, Frontiers, PLOS, Pensoft, EarthArXiv, Chinese journal sites and Unpaywall OA records; paywalls are never bypassed.",
+          "Items without a verified legal direct PDF show no button or placeholder; paper ids and PDF URLs are cached on the server and rechecked periodically, never fetched while you read."
+        ]
+      },
+      "tags": [
+        "frontier",
+        "papers",
+        "pdf",
+        "web",
+        "api"
+      ]
+    },
     {
       "date": "2026-12-28",
       "time": "21:20",

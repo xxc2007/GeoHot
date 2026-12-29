@@ -204,6 +204,17 @@ export interface ItemDetail extends ItemSummary {
   relatedStories: StoryRef[];
   indexable: boolean;
   markdownAvailable: boolean;
+  /**
+   * Verified open-access PDF of the original paper, for 前沿地理 items whose source is an academic
+   * paper. Present only when a direct PDF URL was fetched and confirmed to serve a PDF (application/pdf,
+   * or an octet-stream download starting with %PDF-); omitted otherwise — there is no placeholder state.
+   */
+  paperPdf?: {
+    url: string;
+    /** Open-access route that produced the verified link (arxiv, copernicus, frontiers, plos, publisher, unpaywall, semantic_scholar...). */
+    source: string;
+    license: string | null;
+  };
   group: ItemDetailGroup | null;
   /**
    * A video source's own still (a YouTube channel's frame), rendered as one tile that opens the platform.
