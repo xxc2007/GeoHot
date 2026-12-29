@@ -299,6 +299,41 @@ test("resolver: Unpaywall OA without url_for_pdf reads citation_pdf_url from its
   assert.equal(r.license, "cc-by");
 });
 
+test("resolver: Unpaywall OA with only a blocked landing page is none (not an error)", async () => {
+  const calls: string[] = [];
+  const fetch = fakeFetch({
+    "https://api.unpaywall.org/v2/": () => jsonResponse({ is_oa: true, best_oa_location: { url_for_pdf: null, url_for_landing_page: "https://doi.org/10.1111/sed.70096", license: null, host_type: "publisher" }, oa_locations: [] }),
+    "https://doi.org/10.1111/sed.70096": () => htmlResponse("forbidden", 403),
+    "https://api.semanticscholar.org/graph/v1/paper/": () => jsonResponse({ error: "slow down" }, 429),
+  }, calls);
+  const r = await resolvePaperPdf({ articleId: "a16", url: "https://doi.org/10.1111/sed.70096" }, { fetch, email: EMAIL, timeoutMs: 500 });
+  assert.equal(r.status, "none");
+  assert.equal(r.reason, "no_direct_pdf");
+});
+
+test("resolver: Unpaywall 404 + S2 429 → none no_oa_location (S2 failure is not a retryable error)", async () => {
+  const fetch = fakeFetch({
+    "https://api.unpaywall.org/v2/": () => htmlResponse("not found", 404),
+    "https://api.semanticscholar.org/graph/v1/paper/": () => jsonResponse({ error: "rate limit" }, 429),
+  });
+  const r = await resolvePaperPdf({ articleId: "a17", url: "https://doi.org/10.1234/s2-limit.1" }, { fetch, email: EMAIL, timeoutMs: 500 });
+  assert.equal(r.status, "none");
+  assert.equal(r.reason, "no_oa_location");
+});
+
+test("resolver: OA candidate whose PDF probe times out is cached as none (no error churn)", async () => {
+  const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+  const pdf = "https://repo.example/slow.pdf";
+  const fetch = fakeFetch({
+    "https://api.unpaywall.org/v2/": () => jsonResponse({ is_oa: true, best_oa_location: { url_for_pdf: pdf, license: "cc-by", host_type: "repository" }, oa_locations: [] }),
+    [pdf]: () => { throw timeout; },
+    "https://api.semanticscholar.org/graph/v1/paper/": () => jsonResponse({ error: "not found" }, 404),
+  });
+  const r = await resolvePaperPdf({ articleId: "a18", url: "https://doi.org/10.1234/slow.1" }, { fetch, email: EMAIL, timeoutMs: 500 });
+  assert.equal(r.status, "none");
+  assert.equal(r.reason, "no_direct_pdf");
+});
+
 test("resolver: ScienceDirect PII → Crossref title match → DOI → Unpaywall PDF", async () => {
   const title = "Spatial patterns of soil organic carbon along the Loess Plateau";
   const doi = "10.1016/j.geoderma.2026.117800";
