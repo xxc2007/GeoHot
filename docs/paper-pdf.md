@@ -31,7 +31,7 @@
 1. **确定性 OA 出版社规则**（不发元数据 API）：arXiv（`https://arxiv.org/pdf/<id>`，所有 e-print 均可自由下载，元数据 CC0，下载须守 arXiv 使用条款）；Copernicus 期刊/EGUsphere（全部 OA，`10.5194/<journal>-<vol>-<page>-<year>` → `https://<journal>.copernicus.org/articles/...pdf`）；Frontiers（全部 OA，`/articles/10.3389/.../pdf` 会 301 到带刊名的最终地址，存重定向后的 URL）；PLOS（全部 OA，`/<journal>/article/file?id=<doi>&type=printable`）。
 2. **落地页 `citation_pdf_url`**（Highwire/Zotero 通用元数据，仅用于已知 OA / 预印本 / 中文期刊官网 / OJS）：Pensoft（BDJ、Nature Conservation、One Ecosystem、ARPHA 系列）与 EarthArXiv、HAL、中文期刊、OJS 会议论文集。只取出版方自己在页面上声明的 PDF 地址。
 3. **Unpaywall API**（按 DOI，免费，必须带真实邮箱；官方文档：100,000 次/天，建议 <4 次/秒）：主索引，返回 `is_oa`、`best_oa_location.url_for_pdf` 与所有 `oa_locations[].url_for_pdf`（附 `license`/`host_type`）。条款上 `is_oa=false` 直接记 `closed_access`；若 OA 记录没有 `url_for_pdf`（如部分 Elsevier OA），再读其 `url_for_landing_page` 的 `citation_pdf_url`。实测 Wiley AGU 的 OA 条目能返回 `onlinelibrary.wiley.com/doi/pdfdirect/...`，Copernicus / Nature OA / PNAS / Springer / 部分中文 OA 刊也能返回对应 PDF 地址。
-4. **Semantic Scholar Graph API** 的 `openAccessPdf.url`（无 key 共享池，偶发 429）：仅在 Unpaywall 404（新 DOI 未收录）或 Unpaywall 有 OA 记录但 PDF 校验全失败时兜底；不用于已明确 `closed` 的条目，省调用。
+4. **Semantic Scholar Graph API** 的 `openAccessPdf.url`（无 key 共享池，偶发 429）：仅在 Unpaywall 404（新 DOI 未收录）或 Unpaywall 的 OA 候选（含非出版社拦截域名）PDF 校验失败时兜底；不用于已明确 `closed` 的条目，也不用于候选全落在已知出版社拦截域名（Nature/Springer/Wiley/PNAS/SAGE/T&F/Elsevier/ACS/Science 等）的情况——那里 S2 只会返回同一个被拦截的地址。
 5. **Crossref REST API**（`mailto` polite pool）：只用于把 ScienceDirect PII 按原标题（`originalTitle` 优先）查到 DOI，再走 Unpaywall；标题不匹配（token 覆盖率 < 0.7）不采用。
 6. Europe PMC / PMC：只在 URL 本身就是 PMCID 时作为确定性候选，当前数据没有 PMC 链接；bioRxiv/medRxiv 有 URL 模式支持（当前 0 条），走 DOI + Unpaywall。
 7. **不采用**：OpenAlex（2026 起无 key 共享 $0.10/天额度、需注册 key 才有 $1/天，不适合批量回填；`best_oa_location` 与 Unpaywall 同源，故不重复接）、Sci-Hub 等盗版镜像、绕过付费墙、无 OA 确认的通用页面抓取。
@@ -72,7 +72,7 @@ node --env-file=.env scripts/backfill-paper-pdfs.ts --limit 2000 --concurrency 3
 node --env-file=.env scripts/backfill-paper-pdfs.ts            # 全部待处理
 ```
 
-`--concurrency` 上限 4；礼貌间隔由 store 里的 pacer 全局生效。可在本地对隧道过来的生产库跑（不占生产内存），也可在服务器 `/opt/geohot/app` 下用 `nice -n 10` 跑。
+`--concurrency` 上限 8（并发只放大 PDF 探测的并行度；Unpaywall / Semantic Scholar / Crossref 的礼貌间隔由 store 里的 pacer 全局生效，仍分别不超过约 3.5 / 0.9 / 6.7 次每秒）。可在本地对隧道过来的生产库跑（不占生产内存），也可在服务器 `/opt/geohot/app` 下用 `nice -n 10` 跑。
 
 - **Unpaywall 联系邮箱**：`PAPER_PDF_EMAIL`；未设置时回退 `SITE.contactEmail`（`xxc200707@qq.com`）。官方要求真实邮箱，缺邮箱会记 `missing_email` 错误，不会发出无邮箱请求。
 - 覆盖统计（不硬编码数字，现查）：

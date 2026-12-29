@@ -143,17 +143,19 @@ test("resolver: Frontiers stores the stable candidate PDF URL after validating t
   assert.equal(r.doi, "10.3389/feart.2026.2010136");
 });
 
-test("resolver: a publisher-wall failure on Nature/Springer is cached as none (not retried as transient)", async () => {
+test("resolver: a publisher-wall failure on Nature/Springer is cached as none and skips the S2 fallback", async () => {
   const doi = "10.1038/s41598-026-80580-4";
   const pdf = "https://www.nature.com/articles/s41598-026-80580-4_reference.pdf";
+  const calls: string[] = [];
   const fetch = fakeFetch({
     "https://api.unpaywall.org/v2/": () => jsonResponse({ is_oa: true, best_oa_location: { url_for_pdf: pdf, license: "cc-by", host_type: "publisher" }, oa_locations: [] }),
     [pdf]: () => { throw new Error("fetch failed: ECONNRESET"); },
     "https://api.semanticscholar.org/graph/v1/paper/": () => jsonResponse({ error: "not found" }, 404),
-  });
+  }, calls);
   const r = await resolvePaperPdf({ articleId: "a2b", url: "https://doi.org/" + doi }, { fetch, email: EMAIL, timeoutMs: 500 });
   assert.equal(r.status, "none");
   assert.equal(r.reason, "no_direct_pdf");
+  assert.ok(!calls.some((u) => u.includes("semanticscholar")), "walled-only Unpaywall candidates skip the extra S2 lookup");
 });
 
 test("resolver: Copernicus DOI maps to its journal PDF URL", async () => {
