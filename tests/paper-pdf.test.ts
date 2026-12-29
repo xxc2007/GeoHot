@@ -151,7 +151,7 @@ test("resolver: a publisher-wall failure on Nature/Springer is cached as none (n
     [pdf]: () => { throw new Error("fetch failed: ECONNRESET"); },
     "https://api.semanticscholar.org/graph/v1/paper/": () => jsonResponse({ error: "not found" }, 404),
   });
-  const r = await resolvePaperPdf({ articleId: "a2b", url: "https://www.nature.com/articles/s41598-026-80580-4" }, { fetch, email: EMAIL, timeoutMs: 500 });
+  const r = await resolvePaperPdf({ articleId: "a2b", url: "https://doi.org/" + doi }, { fetch, email: EMAIL, timeoutMs: 500 });
   assert.equal(r.status, "none");
   assert.equal(r.reason, "no_direct_pdf");
 });
