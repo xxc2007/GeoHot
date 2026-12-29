@@ -302,6 +302,8 @@ export default function ItemPage() {
   // 原文地址来自采集链，前端不假设上游已经筛过 scheme（lib/safe-url.ts）：只有 http(s) 才成为
   // 链接，其余按纯文本显示，绝不把别的 scheme 写进 href。
   const originalHref = safeExternalHref(item.links.original);
+  // 原论文 PDF：读取层只在已校验到合法 OA 直链时发 paperPdf；没有就不渲染任何占位。
+  const paperPdfHref = item.paperPdf ? safeExternalHref(item.paperPdf.url) : null;
   // 视频块的可访问名跟着平台说：X 上是「原推」，视频频道上没有任何"推"可打开。
   const videoLabel = isX ? c.videoOnX : c.videoOriginal;
   // 使用规则第 3 条（/terms#s4）对全站一体适用，但灾害与预警类条目要在读者决定行动的那一段话下面指回去一次。
@@ -714,6 +716,20 @@ export default function ItemPage() {
             )}
             {!englishFallback && <span> · {hostOf(item.links.original)}</span>}
           </p>
+
+          {paperPdfHref && (
+            <p data-print="hide" className="mt-4">
+              <a
+                href={paperPdfHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-paper-pdf
+                className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 py-1.5 text-[13px] font-medium text-ink-2 transition-colors hover:border-accent hover:text-accent"
+              >
+                <IconDownload size={15} /> {c.downloadPaperPdf}
+              </a>
+            </p>
+          )}
 
           {/* 手机上右侧栏不渲染，主题/标签照桌面右栏的顺序在这里收尾（主题在上，标签在下）。 */}
           {displayTopics.length ? (

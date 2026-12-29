@@ -31,6 +31,7 @@ import { auditTopicFreshness } from "@aihot/backend/publication/topics";
 import { reconcileReadiness } from "@aihot/backend/publication/readiness-reconcile";
 import { reprioritizeAnalyzeQueue } from "@aihot/backend/jobs/reprioritize";
 import { refreshSelection } from "@aihot/backend/publication/selection-refresh";
+import { refreshPendingPaperPdfs } from "@aihot/backend/publication/paper-pdf-store";
 import { autoReleaseUnknownReceipts } from "@aihot/backend/admin/runs";
 import { forwardPendingFeedback } from "@aihot/backend/operations/feedback";
 import { backupConfigured, runBackup } from "@aihot/backend/operations/backup";
@@ -80,6 +81,9 @@ export const SCHEDULES: Scheduled[] = [
   // 队列里堆着几千条时，先进先出等于「先跑上周的稿子」：每 5 分钟把三天内的活抬到队首一次。
   { name: "content.reprioritize", cron: "*/5 * * * *", expire: 240, run: () => reprioritizeAnalyzeQueue() },
   { name: "content.select", cron: "*/10 * * * *", expire: 300, run: () => refreshSelection() },
+  // Open-access PDF links for 前沿地理 paper items: resolve new rows and due rechecks with polite pacing;
+  // the reader-facing API only reads the cached row (never calls Unpaywall/arXiv at request time).
+  { name: "papers.pdf", cron: "*/10 * * * *", expire: 300, run: () => refreshPendingPaperPdfs({ limit: 20 }) },
   { name: "hot.snapshot", cron: "2 * * * *", run: () => snapshotHeat() },
   { name: "stories.status", cron: "7 * * * *", expire: 600, run: refreshStoryStatuses },
   { name: "stories.links", cron: "12 * * * *", run: linkRelatedStories },

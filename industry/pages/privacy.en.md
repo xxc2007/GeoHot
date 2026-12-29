@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 10.0.2 (numbered with the site changelog) |
+| 版本 | 10.0.3 (numbered with the site changelog) |
 | 生效日期 | This site has been running publicly, as described on this page, since 2026-10-01; since 2026-12-27 it offers an optional reader account with cross-device sync; since 2026-12-28 a signed-in reader's browsing history (item ids and open times) is recorded to the account, the admin reader page shows item-level lists, and signed-in readers can upload a custom avatar (see sections 1 and 2) |
 | 运营主体 | Xiong Xinchen, site owner (individually operated) |
 
@@ -86,6 +86,8 @@ Images on an item are not fetched by your browser straight from the origin site:
 ## 6. Third-party content and external links
 
 This site shows summaries of and links to third-party material. Once you open an original link, you are on the website of the station, agency, journal or outlet; you submit your network address and browser information to them, and their Cookies and analytics apply. This site can neither control that on your behalf nor vouch for how their policies are written. Each source's own privacy terms are on its site.
+
+- The "Download original paper (PDF)" link on Frontier Geography paper items is also a direct off-site link: clicking it takes your browser straight to the PDF served by the original publisher, journal or open-access repository (such as arXiv, Copernicus, Frontiers, PLOS or a publisher's OA page), where that site's privacy policy and access logs apply. Whether the link is shown is decided server-side in the background: the server looks up open-access metadata (Unpaywall, Crossref, Semantic Scholar, arXiv and publisher pages) using the paper's DOI, arXiv id or landing-page URL and caches the result in this site's database. Those lookups send only the paper identifier or paper page address — never your identity, Cookie, request IP record or browsing history — and never happen when you open a page. This site does not host or republish paper PDF files and does not bypass paywalls or subscription restrictions.
 
 ## 7. Back-office sessions (affects admins only, not readers)
 
