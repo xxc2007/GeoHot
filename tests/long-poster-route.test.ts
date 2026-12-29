@@ -35,6 +35,9 @@ before(async () => {
             VALUES (${articleId}, 1, 'rule', 'pass', 'physical', ${title}, ${summary}, 80, false, ${sql.json({ fact: { title } })})`;
   await publishArticle(articleId);
   itemId = articleId;
+  // strict 英文投影下，没有英文稿标题的条目在 /en 上不存在，英文长图同样 404。
+  // 这条用例要验的是「两种语言都能出长图」，所以给夹具补一份英文稿。
+  await sql`UPDATE publications SET title_en = ${`Long poster test ${T}`}, summary_en = ${`Long poster summary ${T}`}, english_source_revision = revision WHERE article_id = ${itemId}`;
 });
 
 after(async () => {

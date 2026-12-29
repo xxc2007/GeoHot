@@ -43,6 +43,8 @@ async function makeItem(suffix: string, category: string, url: string): Promise<
   await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, score, selected, output)
             VALUES (${material.articleId}, 1, 'rule', 'pass', ${category}, ${title}, ${`摘要 ${suffix} ${T}，用于测试。`}, 70, false, ${sql.json({ fact: { title } }) as never})`;
   await publishArticle(material.articleId, { releasedAt: new Date(Date.now() - 60_000) });
+  // strict 英文投影：?lang=en 只在有英文标题时打开；补一份英文稿，英文详情的断言才有页面可读。
+  await sql`UPDATE publications SET title_en = ${`Paper PDF test ${suffix} ${T}`}, summary_en = ${`Summary ${suffix} ${T}`}, english_source_revision = revision WHERE article_id = ${material.articleId}`;
   return material.articleId;
 }
 
