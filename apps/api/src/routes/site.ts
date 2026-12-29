@@ -14,7 +14,7 @@ import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadDevelopments, loadGroupReports } from "@aihot/backend/publication/groups";
 import { loadTopicTags } from "@aihot/backend/publication/topics";
 import { loadHotStrip } from "@aihot/backend/events/hot-read";
-import { loadChangelog, siteMeta, withVersionNumbers } from "@aihot/backend/site/meta";
+import { changelogForLang, loadChangelog, siteMeta, withVersionNumbers } from "@aihot/backend/site/meta";
 import { loadMakerAvatar } from "@aihot/backend/site/contact";
 import { loadSiteStats } from "@aihot/backend/site/stats";
 import { itemAvailability } from "@aihot/backend/publication/availability";
@@ -435,7 +435,9 @@ export function registerSite(app: FastifyInstance) {
   }));
 
   app.get("/api/site/changelog", siteHandler(async (req, reply) => {
-    return sendJsonWithEtag(req, reply, withVersionNumbers(loadChangelog()), { etagPrefix: "changelog", cacheControl: "public, max-age=300, s-maxage=300" });
+    const lang = parseLang(looseQuery(req));
+    const data = withVersionNumbers(loadChangelog());
+    return sendJsonWithEtag(req, reply, changelogForLang(data, lang), { etagPrefix: "changelog", cacheControl: "public, max-age=300, s-maxage=300" });
   }));
 
   app.get("/api/site/items/availability", siteHandler(async (req, reply) => {
@@ -449,7 +451,7 @@ export function registerSite(app: FastifyInstance) {
     // 分组名与说明随包一起发（网页不再自带一份手抄的）：见 backend/publication/topics.ts 的 topicGroups()。
     // 中英字段同时发（43 条小列表），页面按 locale 取；计数按 `lang` 的名单读。
     const lang = parseLang(looseQuery(req));
-    return sendJsonWithEtag(req, reply, { topics: await listTopicSummariesFor(undefined, false, lang), groups: topicGroups(), lang }, { etagPrefix: "topics", cacheControl: "public, max-age=300, s-maxage=300" });
+    return sendJsonWithEtag(req, reply, { topics: await listTopicSummariesFor(undefined, false, lang), groups: topicGroups(lang), lang }, { etagPrefix: "topics", cacheControl: "public, max-age=300, s-maxage=300" });
   }));
 
   app.get("/api/site/topics/:slug", siteHandler(async (req, reply) => {

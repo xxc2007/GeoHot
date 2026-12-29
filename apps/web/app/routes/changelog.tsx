@@ -2,7 +2,7 @@ import { SITE } from "@aihot/industry/site";
 import { useEffect } from "react";
 import { Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/changelog";
-import { loadOr404 } from "../lib/api.server";
+import { loadOr404, withLang } from "../lib/api.server";
 import { pageMeta } from "../lib/seo";
 import { beijingWeekday } from "../lib/format";
 import { localeAppPath, localeFromPath, useLocale } from "../lib/i18n";
@@ -30,7 +30,7 @@ interface Release {
   kind: string;
   title: string;
   body: string[];
-  /** 英文版标题与正文（可选）；/en 有就用，缺了回退中文并由页面标注。 */
+  /** 仅中文接口带英文副本（英文接口直接返回英文字段，不带这篇文章的中文）。 */
   en?: { title: string; body: string[] };
   major?: boolean;
   /** 按发布顺序编号的站点版本（2.0.0 = 2026-10-24 重大更新），API 层注入。 */
@@ -39,7 +39,8 @@ interface Release {
 
 export async function loader({ request }: { request: Request }) {
   // 5xx 按约定报 503（并且不会被缓存成一个假的"没有更新"），而不是把加载器的异常抛成 500。
-  const data = await loadOr404<{ latestVersion: string; releases: Release[] }>("/api/site/changelog", { signal: request.signal });
+  const locale = localeFromPath(new URL(request.url).pathname);
+  const data = await loadOr404<{ latestVersion: string; releases: Release[] }>(withLang("/api/site/changelog", locale), { signal: request.signal });
   // 类型筛选走查询参数而不是组件里的 state：这一页是读者会收藏、会互相转发的地址，
   // 「只看修复」必须在他把链接发出去之后仍然有效，也必须在不执行脚本的阅读器上可用。
   return { ...data, kind: new URL(request.url).searchParams.get("kind") };
@@ -61,11 +62,12 @@ export function meta({ location }: Route.MetaArgs) {
  * 认不出的类型仍然给一颗点，只是灰色——侧栏与正文的颜色不能依赖这张表是否齐全（`kind: string` 的注释记着那次事故）。
  */
 const KIND_DOT: Record<string, string> = {
-  更新: "bg-accent",
-  新增: "bg-hot",
-  优化: "bg-ok",
-  公告: "bg-amber",
-  修复: "bg-ink-2",
+  更新: "bg-accent", Update: "bg-accent",
+  新增: "bg-hot", Added: "bg-hot",
+  优化: "bg-ok", Improved: "bg-ok",
+  公告: "bg-amber", Notice: "bg-amber",
+  修复: "bg-ink-2", Fix: "bg-ink-2",
+  调整: "bg-ink-2", Adjusted: "bg-ink-2",
 };
 const kindDot = (kind: string) => KIND_DOT[kind] ?? "bg-ink-2";
 
@@ -181,8 +183,8 @@ export default function ChangelogPage() {
         <h1 className="text-[26px] font-bold leading-[1.3] text-ink">{c.headline}</h1>
         <p className="mt-2 text-[14px] text-ink-3">{c.intro}</p>
       </header>
-      {/* 更新条目有英文版时渲染英文；只有缺英文的条目回退中文时才标注。中文页永不渲染。 */}
-      {data.releases.some((r) => !r.en) && <MissingEnglishNotice className="mt-1" />}
+      {/* 更新条目有英文版时渲染英文；只有中文页里缺英文的条目才标注。英文接口不再下发没有英文的条目。 */}
+      {locale === "zh" && data.releases.some((r) => !r.en) && <MissingEnglishNotice className="mt-1" />}
       {/* 三个大版本的专题卡，固定 3.0 → 2.0 → 1.0（最新在最前）：3.0/2.0 来自 changelog 的
           major 条目（groups 本就按日期倒序），1.0 是建站回顾、时代开启点在站内首条，固定排最后。 */}
       {majors.map((major) => <div key={`${major.date}-${major.time}`} className="mb-6 scroll-mt-6"><MajorRelease date={major.date} time={major.time} /></div>)}
@@ -223,10 +225,10 @@ export default function ChangelogPage() {
                     </div>
                     <article className="min-w-0 sm:border-l sm:border-line sm:pl-8">
                       <h3 className="text-[16px] font-bold leading-[1.5] text-ink sm:text-[17px]">
-                        {locale === "en" && r.en ? r.en.title : r.title}
+                        {r.title}
                         {r.version && <span className="mono ml-2 align-middle text-[12px] font-normal text-ink-4">v{r.version}</span>}
                       </h3>
-                      <ReleaseBody lines={locale === "en" && r.en ? r.en.body : r.body} />
+                      <ReleaseBody lines={r.body} />
                     </article>
                   </li>
                 ))}

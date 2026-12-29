@@ -1,7 +1,7 @@
 // Public read layer, item level. Every exit (site API, v1, RSS, MCP, sitemap) reads
 // items through these functions; visibility, release gate and body licences are applied here.
 import type { CategoryKey, ChannelKey } from "@aihot/contracts/taxonomy";
-import { CJK_COPY_PATTERN, LABEL_ONLY_COPY_PATTERN, isLabelOnlyCopy } from "@aihot/contracts/copy";
+import { CJK_COPY_PATTERN, LABEL_ONLY_COPY_PATTERN, hasChineseCopy, isLabelOnlyCopy } from "@aihot/contracts/copy";
 import type { FeedItemSummary, ItemSummary, MediaView, SiteLang, SourceKind, XPostView } from "@aihot/contracts/site";
 import { sql } from "../db.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
@@ -346,28 +346,34 @@ export function xView(row: Pick<ItemRow, "x_post" | "zh_text"> & Partial<Pick<It
   // 只有在允许回退的模式（ENGLISH_TEXT=fallback）才借用中文译文，并用 translationLocale 标出这是回退；
   // strict 下不把中文译文当作英文页的引用译文。
   const quotedRaw = x.quoted && typeof x.quoted === "object" ? x.quoted : null;
-  const quotedOriginal = String(quotedRaw?.text ?? "");
+  // 英文页只拿英文引用译文，中文原文/中文译文都不落在英文响应里；原文本身带中文且没有英文译文时整段引用不出现。
+  const quotedOriginalRaw = String(quotedRaw?.text ?? "");
+  const quotedOriginal = lang === "en" && hasChineseCopy(quotedOriginalRaw) ? "" : quotedOriginalRaw;
+  const quotedEn = row.quoted_en?.trim() && !hasChineseCopy(row.quoted_en) ? row.quoted_en : null;
   const quotedTranslation = quotedRaw
-    ? (lang === "en" ? (row.quoted_en?.trim() ? row.quoted_en : (englishTextMode() === "fallback" ? row.quoted_zh : null)) : row.quoted_zh)
+    ? (lang === "en" ? (quotedEn ?? null) : row.quoted_zh)
     : null;
   const quotedShown = quotedTranslation && quotedTranslation.trim() !== quotedOriginal.trim() ? quotedTranslation : null;
-  const quoted = quotedRaw
+  const quoted = quotedRaw && (lang !== "en" || quotedOriginal || quotedShown)
     ? {
-      authorName: String(quotedRaw.authorName ?? ""), handle: String(quotedRaw.handle ?? ""), text: String(quotedRaw.text ?? ""), url: String(quotedRaw.url ?? ""),
+      authorName: String(quotedRaw.authorName ?? ""), handle: String(quotedRaw.handle ?? ""), text: quotedOriginal, url: String(quotedRaw.url ?? ""),
       translation: quotedShown,
-      ...(lang === "en" && quotedShown ? { translationLocale: row.quoted_en?.trim() ? "en" as const : "zh" as const } : {}),
+      ...(lang === "en" && quotedShown ? { translationLocale: "en" as const } : {}),
     }
     : null;
   const media = ((x.media ?? []) as Array<Record<string, any>>)
     .map((raw) => ({ raw, view: mediaView(raw, compact || !responsive ? "thumb" : "full", responsive) }))
     .filter((entry): entry is { raw: Record<string, any>; view: MediaView } => entry.view !== null);
+  const textRaw = String(x.text ?? "");
+  // 英文页不把中文帖子正文/中文译文当英文内容发；英文内容由详情页 body.en 提供。
+  const text = lang === "en" && hasChineseCopy(textRaw) ? "" : textRaw;
   return {
     authorName: String(x.authorName ?? x.handle ?? ""),
     handle: String(x.handle ?? ""),
     avatarUrl: proxiedImage(x.avatarUrl, "avatar"),
     ...(responsive && proxiedImageSet(x.avatarUrl, "avatar") ? { avatarSrcSet: proxiedImageSet(x.avatarUrl, "avatar")! } : {}),
-    text: String(x.text ?? ""),
-    translation: row.zh_text && row.zh_text.trim() !== String(x.text ?? "").trim() ? row.zh_text : null,
+    text,
+    translation: lang === "en" ? null : (row.zh_text && row.zh_text.trim() !== textRaw.trim() ? row.zh_text : null),
     quoted,
     // A multi-image list grid is 112 CSS px wide; one image can be 240 px. Keep 3x pixels for both.
     // Detail retains full media for the lightbox; srcSet bounds the displayed image.
@@ -379,15 +385,18 @@ export function toItemSummary(row: ItemRow, lang: SiteLang = "zh"): ItemSummary 
   const x = row.channel === "x" ? xView(row, true, true, lang) : null;
   // 英文投影：标题/摘要优先英文列，缺英文时回退原文/中文（`fallback` 模式的行为，与今天 /en 一致）；
   // 推荐理由不回退中文（英文页不夹中文理由）；标签与信源名同理，未知标签原样保留。
+  const en = lang === "en";
   const englishFresh = row.english_source_revision === row.revision;
-  const englishTitle = lang === "en" && englishFresh && row.title_en?.trim() && !isLabelOnlyCopy(row.title_en) ? row.title_en : null;
+  const englishTitle = en && englishFresh && row.title_en?.trim() && !isLabelOnlyCopy(row.title_en) && !hasChineseCopy(row.title_en) ? row.title_en.trim() : null;
+  const englishOriginalTitle = en && row.original_title?.trim() && !hasChineseCopy(row.original_title) ? row.original_title.trim() : null;
   const zhTitle = isLabelOnlyCopy(row.title) ? (row.original_title ?? row.title) : row.title;
-  const title = englishTitle ?? (lang === "en" && row.original_title?.trim() ? row.original_title : zhTitle);
-  const englishSummary = lang === "en" && englishFresh && row.summary_en?.trim() && !isLabelOnlyCopy(row.summary_en) ? row.summary_en : null;
+  // 英文投影严格不落到中文：有英文稿用英文稿，其次用本身为英文的信源原题，否则留空（由详情页/列表门过滤）。
+  const title = en ? (englishTitle ?? englishOriginalTitle ?? "") : zhTitle;
+  const englishSummary = en && englishFresh && row.summary_en?.trim() && !isLabelOnlyCopy(row.summary_en) && !hasChineseCopy(row.summary_en) ? row.summary_en.trim() : null;
   const zhSummary = isLabelOnlyCopy(row.summary) ? null : row.summary;
-  const summary = englishSummary ?? zhSummary;
+  const summary = en ? englishSummary : zhSummary;
   const sourceName = sourceNameFor(lang, row.source_name, row.source_name_en, row.url);
-  const tags = lang === "en" ? displayTags(row.tags).map(tagLabelEn) : displayTags(row.tags);
+  const tags = en ? displayTags(row.tags).map(tagLabelEn).filter((t) => !hasChineseCopy(t)) : displayTags(row.tags);
   return {
     id: row.id,
     revision: row.revision,
@@ -396,9 +405,9 @@ export function toItemSummary(row: ItemRow, lang: SiteLang = "zh"): ItemSummary 
     // in the dev corpus. The item page says "以下标题与提要是原文" when there is no Chinese draft, so print
     // the source's own title rather than the label, and no phantom 摘要 either.
     title,
-    originalTitle: row.original_title,
+    originalTitle: en ? englishOriginalTitle : row.original_title,
     summary,
-    reason: lang === "en" ? (row.selected && englishFresh && row.reason_en?.trim() ? row.reason_en : null) : (row.selected ? row.reason : null),
+    reason: en ? (row.selected && englishFresh && row.reason_en?.trim() && !hasChineseCopy(row.reason_en) ? row.reason_en.trim() : null) : (row.selected ? row.reason : null),
     source: {
       id: row.source_id,
       name: sourceName,
@@ -417,8 +426,11 @@ export function toItemSummary(row: ItemRow, lang: SiteLang = "zh"): ItemSummary 
     score: row.score === null ? null : Math.round(Number(row.score)),
     selected: row.selected,
     channel: row.channel,
-    story: row.story_public_id
-      ? { publicId: row.story_public_id, title: (lang === "en" ? row.story_title_en ?? row.story_title : row.story_title) ?? "" }
+    story: row.story_public_id && (en ? !!(row.story_title_en?.trim() && !hasChineseCopy(row.story_title_en)) : true)
+      ? {
+        publicId: row.story_public_id,
+        title: (en ? row.story_title_en!.trim() : row.story_title) ?? "",
+      }
       : null,
     x,
     textLocale: textLocaleOf(title, summary),

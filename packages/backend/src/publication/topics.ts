@@ -1,4 +1,5 @@
 import type { FeedItemSummary, SiteLang } from "@aihot/contracts/site";
+import { hasChineseCopy } from "@aihot/contracts/copy";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { REPO_ROOT } from "../config.ts";
@@ -161,12 +162,18 @@ export function listTopics(): Promise<TopicRow[]> {
  * 页面上还是旧字（这类"两处各写一份"在本仓库有过先例，见 `docs/known-issues.md` 里那些"唯一出处"）。
  * 现在由这里读出、经 `/api/site/topics` 发给网页，页面不再自带一份。
  */
-export function topicGroups(): Array<{ key: string; name: string; blurb: string; nameEn: string | null; blurbEn: string | null }> {
+export function topicGroups(lang: SiteLang = "zh"): Array<{ key: string; name: string; blurb: string; nameEn: string | null; blurbEn: string | null }> {
   const data = JSON.parse(readFileSync(path.join(REPO_ROOT, "industry/topics.json"), "utf8")) as {
     groups: Array<{ key: string; name: string; blurb: string; nameEn?: string; blurbEn?: string }>;
   };
-  // 组名/说明的英文与主题行一样是可选列：词表还没补英文时 `/en` 回退中文，不伪造译文。
-  return data.groups.map((g) => ({ key: g.key, name: g.name, blurb: g.blurb, nameEn: g.nameEn ?? null, blurbEn: g.blurbEn ?? null }));
+  // 组名/说明的英文与主题行一样是可选列：英文响应只发英文（缺英文的分组不进 /en 列表）。
+  return data.groups.map((g) => {
+    const nameEn = g.nameEn?.trim() && !hasChineseCopy(g.nameEn) ? g.nameEn.trim() : null;
+    const blurbEn = g.blurbEn?.trim() && !hasChineseCopy(g.blurbEn) ? g.blurbEn.trim() : null;
+    return lang === "en"
+      ? { key: g.key, name: nameEn ?? "", blurb: blurbEn ?? "", nameEn, blurbEn }
+      : { key: g.key, name: g.name, blurb: g.blurb, nameEn, blurbEn };
+  }).filter((g) => lang !== "en" || (!!g.name && !!g.blurb));
 }
 
 export async function loadTopic(slug: string): Promise<TopicRow | null> {
@@ -233,15 +240,19 @@ export async function listTopicSummariesFor(now: Date | undefined, includeDorman
   // 计数与相关主题，列表接口则保持过滤，所以过滤交给调用方决定。
   return topics.filter((t) => includeDormant || !t.dormant_at).map((t) => {
     const c = counts.get(t.slug);
+    const nameEn = t.name_en?.trim() && !hasChineseCopy(t.name_en) ? t.name_en.trim() : null;
+    const definitionEn = t.definition_en?.trim() && !hasChineseCopy(t.definition_en) ? t.definition_en.trim() : null;
+    // en 的响应只发英文：name/definition 本身就是英文字段，没有英文的主题不进英文列表。
+    const name = lang === "en" ? (nameEn ?? "") : t.name;
+    const definition = lang === "en" ? (definitionEn ?? "") : t.definition;
     return {
       slug: t.slug,
-      // 中文 `name/definition` 保持原义；`/en` 由调用方按 locale 选 `nameEn ?? name`。
-      name: t.name,
-      ...(t.name_en ? { nameEn: t.name_en } : {}),
-      ...(t.definition_en ? { definitionEn: t.definition_en } : {}),
-      group: t.grp, definition: t.definition, total: c?.total ?? 0, recent: c?.recent ?? 0, indexable: c?.indexable ?? false, latestAt: c?.latest?.toISOString() ?? null,
+      name,
+      ...(nameEn ? { nameEn } : {}),
+      ...(definitionEn ? { definitionEn } : {}),
+      group: t.grp, definition, total: c?.total ?? 0, recent: c?.recent ?? 0, indexable: c?.indexable ?? false, latestAt: c?.latest?.toISOString() ?? null,
     };
-  });
+  }).filter((t) => lang !== "en" || (!!t.name && !!t.definition && !hasChineseCopy(t.name) && !hasChineseCopy(t.definition)));
 }
 
 export interface TopicPage {
@@ -312,24 +323,22 @@ export async function loadTopicPage(slug: string, page: number, now?: Date, lang
   if (allTopics) {
     const found = allTopics.find((t) => t.slug === slug);
     if (!found) return null;
-    // `/en` 页面用英文字段（缺英文回退中文）；计数与分页按 lang 的名单读（见 topicPageCounts）。
-    topic = lang === "en"
-      ? { ...found, name: found.nameEn ?? found.name, definition: found.definitionEn ?? found.definition }
-      : found;
+    topic = found;
   } else {
     const counts = await loadTopicCounts(row, at, lang);
+    const nameEn = row.name_en?.trim() && !hasChineseCopy(row.name_en) ? row.name_en.trim() : null;
+    const definitionEn = row.definition_en?.trim() && !hasChineseCopy(row.definition_en) ? row.definition_en.trim() : null;
+    if (lang === "en" && (!nameEn || !definitionEn)) return null;
     const built: TopicSummary = {
-      slug: row.slug, name: row.name,
-      ...(row.name_en ? { nameEn: row.name_en } : {}),
-      ...(row.definition_en ? { definitionEn: row.definition_en } : {}),
-      group: row.grp, definition: row.definition,
+      slug: row.slug, name: lang === "en" ? nameEn! : row.name,
+      ...(nameEn ? { nameEn } : {}),
+      ...(definitionEn ? { definitionEn } : {}),
+      group: row.grp, definition: lang === "en" ? definitionEn! : row.definition,
       total: counts.total, recent: counts.recent,
       indexable: counts.total >= 50 || (counts.total >= 20 && counts.recent > 0),
       latestAt: counts.latest?.toISOString() ?? null,
     };
-    topic = lang === "en"
-      ? { ...built, name: built.nameEn ?? built.name, definition: built.definitionEn ?? built.definition }
-      : built;
+    topic = built;
   }
   const pageCount = Math.max(1, Math.ceil(topic.total / TOPIC_PAGE_SIZE));
   const relatedSource = allTopics
@@ -338,7 +347,8 @@ export async function loadTopicPage(slug: string, page: number, now?: Date, lang
   const related = row.related
     .map((r) => relatedSource.find((t) => t.slug === r))
     .filter((t): t is { slug: string; name: string; nameEn: string | null } => !!t)
-    .map((t) => ({ slug: t.slug, name: lang === "en" ? t.nameEn ?? t.name : t.name }));
+    .map((t) => ({ slug: t.slug, name: lang === "en" ? t.nameEn ?? "" : t.name }))
+    .filter((t) => lang !== "en" || (!!t.name && !hasChineseCopy(t.name)));
   // `page > pageCount` 不是"主题不存在"：2026-11-05 复核，越界页原先返回 null，
   // 路由把它写成 404「topic page not found」，读者看到的是"这个主题没了"。
   // 主题在、页码越界，就该给一页空列表（连同真实 pageCount），页面自己说"没有更多了"。

@@ -24,9 +24,11 @@ const MAX_AGE_MS = 12 * 3600_000;
  * 被 strict 栈以 `x-aihot-cache: snapshot` 读出来当英文版发出。模式切换后旧底稿不再命中——宁可
  * 冷读一次数据库，也不把另一种口径的答案当成当前口径（12 小时的有效期内原本都可能被读到）。
  */
+const PROJECTION_VERSION = "en-strict-v2";
+
 function scopedKey(key: string): string {
   const { text, membership } = englishPolicy();
-  return `${text}:${membership}:${key}`;
+  return `${PROJECTION_VERSION}:${text}:${membership}:${key}`;
 }
 
 function fileFor(scoped: string): string {

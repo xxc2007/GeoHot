@@ -18,7 +18,7 @@ import satori from "satori";
 import sharp from "sharp";
 import { renderSVG } from "uqr";
 import { SITE, SITE_EN, withSubject } from "@aihot/industry/site";
-import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
+import { CATEGORY_LABELS, CATEGORY_LABELS_EN } from "@aihot/contracts/taxonomy";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { hasChineseCopy } from "@aihot/contracts/copy";
 import type { SiteItemDetail, SiteLang } from "@aihot/contracts/site";
@@ -245,8 +245,14 @@ export function buildLongPosterData(item: SiteItemDetail, lang: SiteLang, baseUr
   pushMedia(item.media);
   if (isX) pushMedia(item.x!.media);
   const quoted = isX ? item.x!.quoted : null;
-  const quotedText = quoted ? (lang === "en" && quoted.translation && quoted.translationLocale === "en" ? quoted.translation : quoted.translation ?? quoted.text) : null;
-  const category = item.category ? CATEGORY_LABELS[item.category] ?? item.category : (lang === "en" ? "Update" : withSubject("动态"));
+  const quotedText = quoted
+    ? (lang === "en"
+      ? (quoted.translation && quoted.translationLocale === "en" && !hasChineseCopy(quoted.translation) ? quoted.translation : (quoted.text && !hasChineseCopy(quoted.text) ? quoted.text : null))
+      : quoted.translation ?? quoted.text)
+    : null;
+  const category = item.category
+    ? (lang === "en" ? CATEGORY_LABELS_EN[item.category] ?? "Update" : CATEGORY_LABELS[item.category] ?? item.category)
+    : (lang === "en" ? "Update" : withSubject("动态"));
   return {
     id: item.id,
     lang,

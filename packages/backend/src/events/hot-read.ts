@@ -2,7 +2,7 @@
 import type { HotParticipant, HotStripEntry, SiteLang } from "@aihot/contracts/site";
 import { workflowReadyCondition } from "../publication/readiness.ts";
 import { sql } from "../db.ts";
-import { CJK_COPY_PATTERN } from "@aihot/contracts/copy";
+import { CJK_COPY_PATTERN, hasChineseCopy } from "@aihot/contracts/copy";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { englishTextMode, textLocaleOf } from "../publication/english-policy.ts";
 import { sourceNameFor } from "../publication/source-name.ts";
@@ -193,14 +193,17 @@ export async function rankingExtras(ranking: HotRanking, lang: SiteLang = "zh") 
     },
     text: (e: HotEntry) => {
       const t = texts.get(e.storyId);
-      // 英文页的严格口径：没有英文标题的事件**不回退中文**（`title` 给空串，由调用方过滤）。
-      // 2026-11-27 站长截图：/en 的 Trending 与 /en/hot 里排着中文事件名——当时 228 个事件里
-      // 222 个没有 title_en，而这里写的是 `t?.titleEn ?? e.title`，于是每一行都退回中文。
-      // `ENGLISH_TEXT=fallback` 仍按旧行为回退。
-      if (en && englishTextMode() === "strict" && !t?.titleEn) return { title: "", summary: null, latest: null, textLocale: "zh" as const };
-      const title = en ? (t?.titleEn ?? e.title) : e.title;
-      const summary = t ? (en ? t.summaryEn ?? t.summary : t.summary) : null;
-      const latest = t ? (en ? t.latestEn ?? t.latest : t.latest) : null;
+      // 英文页的严格口径：没有英文事件名就整行不出现；summary/latest 同样只认英文，不拿中文兜底。
+      if (en && englishTextMode() === "strict") {
+        const title = t?.titleEn?.trim() && !hasChineseCopy(t.titleEn) ? t.titleEn.trim() : "";
+        if (!title) return { title: "", summary: null, latest: null, textLocale: "zh" as const };
+        const summary = t?.summaryEn?.trim() && !hasChineseCopy(t.summaryEn) ? t.summaryEn.trim() : null;
+        const latest = t?.latestEn?.trim() && !hasChineseCopy(t.latestEn) ? t.latestEn.trim() : null;
+        return { title, summary, latest, textLocale: textLocaleOf(title, summary) };
+      }
+      const title = en ? (t?.titleEn?.trim() && !hasChineseCopy(t.titleEn) ? t.titleEn.trim() : t?.titleEn ?? e.title) : e.title;
+      const summary = t ? (en ? (t.summaryEn?.trim() && !hasChineseCopy(t.summaryEn) ? t.summaryEn.trim() : t.summaryEn ?? t.summary) : t.summary) : null;
+      const latest = t ? (en ? (t.latestEn?.trim() && !hasChineseCopy(t.latestEn) ? t.latestEn.trim() : t.latestEn ?? t.latest) : t.latest) : null;
       return { title, summary, latest, textLocale: textLocaleOf(title, summary) };
     },
     sourceNames: (e: HotEntry): string[] => e.sourceNames.map((name) => sourceNameFor(lang, name, faces.get(name)?.nameEn, faces.get(name)?.canonicalUrl)),

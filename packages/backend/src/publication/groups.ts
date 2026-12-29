@@ -51,7 +51,7 @@ export async function loadGroupReports(q: GroupReportsQuery, now = new Date()): 
     ORDER BY p.timeline_at DESC, p.article_id ASC`;
   if (members.length === 0) return { kind: "not_found" };
   const visibleMembers = lang === "en"
-    ? members.filter((m) => m.title_en?.trim() || (m.original_title && !hasChineseCopy(m.original_title)))
+    ? members.filter((m) => (m.title_en?.trim() && !hasChineseCopy(m.title_en)) || (m.original_title?.trim() && !hasChineseCopy(m.original_title)))
     : members;
   if (visibleMembers.length === 0) return { kind: "not_found" };
 
@@ -79,9 +79,9 @@ export async function loadGroupReports(q: GroupReportsQuery, now = new Date()): 
       revision,
       reports: page.map((m) => {
         const title = lang === "en"
-          ? (m.title_en?.trim() || (m.original_title && !hasChineseCopy(m.original_title) ? m.original_title : ""))
+          ? (m.title_en?.trim() && !hasChineseCopy(m.title_en) ? m.title_en.trim() : (m.original_title?.trim() && !hasChineseCopy(m.original_title) ? m.original_title.trim() : ""))
           : m.title;
-        const summary = lang === "en" ? (m.summary_en?.trim() ? m.summary_en : null) : m.summary;
+        const summary = lang === "en" ? (m.summary_en?.trim() && !hasChineseCopy(m.summary_en) ? m.summary_en.trim() : null) : m.summary;
         const sourceName = sourceNameFor(lang, m.source_name, m.source_name_en, m.url);
         return {
           id: m.id,
@@ -143,7 +143,7 @@ export async function loadDevelopments(q: DevelopmentsQuery, now = new Date()): 
   const facts = (await sql<{ id: number; public_id: string; title: string; title_en: string | null; occurred_at: Date | null }[]>`
     SELECT id, public_id, title, title_en, occurred_at FROM facts WHERE id IN ${sql([...byFact.keys()])}`)
     // /en 的「事件进展」只列有英文标题的 fact；没有英文的 fact 不在英文页用中文标题顶上。
-    .filter((f) => lang !== "en" || !!f.title_en?.trim());
+    .filter((f) => lang !== "en" || (!!f.title_en?.trim() && !hasChineseCopy(f.title_en)));
   const list = facts
     .map((f) => {
       const rows = byFact.get(f.id)!;
@@ -184,7 +184,9 @@ export async function loadDevelopments(q: DevelopmentsQuery, now = new Date()): 
     body: {
       story: {
         publicId: story.public_id,
-        title: (lang === "en" ? story.title_en ?? story.title : story.title) ?? "",
+        title: (lang === "en"
+          ? (story.title_en?.trim() && !hasChineseCopy(story.title_en) ? story.title_en.trim() : "")
+          : story.title) ?? "",
       },
       revision,
       developments,

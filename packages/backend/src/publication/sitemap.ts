@@ -177,7 +177,11 @@ async function buildEntries(readAt = new Date()): Promise<Entry[]> {
     for (const it of enItems) en.push({ loc: `/en/items/${it.id}`, lastmod: it.t, changefreq: "monthly", priority: 0.4 });
     const enStories = await sql<{ public_id: string; latest_at: Date | null }[]>`
       SELECT public_id::text, latest_at FROM stories
-      WHERE merged_into IS NULL AND nullif(btrim(title_en), '') IS NOT NULL AND title_en !~ ${CJK_COPY_PATTERN} AND EXISTS (
+      WHERE merged_into IS NULL AND nullif(btrim(title_en), '') IS NOT NULL AND title_en !~ ${CJK_COPY_PATTERN}
+        AND (
+          (nullif(btrim(digest_en), '') IS NOT NULL AND digest_en !~ ${CJK_COPY_PATTERN})
+          OR (nullif(btrim(summary_en), '') IS NOT NULL AND summary_en !~ ${CJK_COPY_PATTERN})
+        ) AND EXISTS (
         SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
         WHERE f.story_id = stories.id AND fa.role = ANY(${FACT_MEMBER_ROLES}) AND p.visibility = 'public' AND p.eligible
           AND ${releasedCondition(readAt)})

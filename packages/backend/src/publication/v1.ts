@@ -1,6 +1,6 @@
 // v1 items and the selected sync (snapshot + changes), read from the same public read layer.
 import type { PublicApiCategoryKey } from "@aihot/contracts/taxonomy";
-import { isLabelOnlyCopy } from "@aihot/contracts/copy";
+import { hasChineseCopy, isLabelOnlyCopy } from "@aihot/contracts/copy";
 import { sql, type Db } from "../db.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import { newShortId } from "../lib/ids.ts";
@@ -44,14 +44,15 @@ export function rowToV1(row: ApiItemRow, lang: SiteLang = "zh"): V1ItemPayload {
     });
   }
   const fresh = row.english_source_revision !== null && row.english_source_revision === row.revision;
-  const enTitle = fresh && row.title_en?.trim() && !isLabelOnlyCopy(row.title_en) ? row.title_en.trim() : null;
-  const title = enTitle ?? (row.original_title?.trim() || row.title);
-  const enSummary = fresh && row.summary_en?.trim() && !isLabelOnlyCopy(row.summary_en) ? row.summary_en.trim() : null;
-  const summary = enSummary ?? row.summary;
-  const reason = row.selected && fresh && row.reason_en?.trim() ? row.reason_en.trim() : null;
+  const enTitle = fresh && row.title_en?.trim() && !isLabelOnlyCopy(row.title_en) && !hasChineseCopy(row.title_en) ? row.title_en.trim() : null;
+  const original = row.original_title?.trim() && !hasChineseCopy(row.original_title) ? row.original_title.trim() : null;
+  const title = enTitle ?? original ?? "";
+  const enSummary = fresh && row.summary_en?.trim() && !isLabelOnlyCopy(row.summary_en) && !hasChineseCopy(row.summary_en) ? row.summary_en.trim() : null;
+  const summary = enSummary ?? "";
+  const reason = row.selected && fresh && row.reason_en?.trim() && !hasChineseCopy(row.reason_en) ? row.reason_en.trim() : null;
   const sourceName = sourceNameFor("en", row.source_name, row.source_name_en ?? null, row.url);
   return v1Payload({
-    articleId: row.id, title, originalTitle: row.original_title, summary, sourceName,
+    articleId: row.id, title, originalTitle: original, summary, sourceName,
     url: row.url, publishedAt: row.published_at, discoveredAt: row.discovered_at, category: row.category,
     score: row.score === null ? null : Number(row.score), selected: row.selected, reason,
   });

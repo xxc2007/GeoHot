@@ -5,7 +5,7 @@ import type { SiteLang } from '@aihot/contracts/site';
 import { sql } from '../db.ts';
 import { itemHasPage } from './rules.ts';
 import { workflowReadyCondition } from './readiness.ts';
-import { CJK_COPY_PATTERN, isLabelOnlyCopy } from '@aihot/contracts/copy';
+import { CJK_COPY_PATTERN, hasChineseCopy, isLabelOnlyCopy } from '@aihot/contracts/copy';
 import { englishPolicy, englishTextMode } from './english-policy.ts';
 import { englishCopyCondition } from './items.ts';
 import { englishReadyCondition } from './readiness-en.ts';
@@ -37,8 +37,13 @@ export async function loadItemShare(id: string, now = new Date(), lang: SiteLang
     const ok = englishPolicy().membership === "english" ? row.english_ready : row.english_copy_ready;
     if (!ok) return null;
   }
-  const title = lang === "en" && row.title_en?.trim() && !isLabelOnlyCopy(row.title_en) ? row.title_en : row.title;
-  const summary = lang === "en" && row.summary_en?.trim() && !isLabelOnlyCopy(row.summary_en) ? row.summary_en : row.summary;
+  const title = lang === "en"
+    ? (row.title_en?.trim() && !isLabelOnlyCopy(row.title_en) && !hasChineseCopy(row.title_en) ? row.title_en.trim() : "")
+    : row.title;
+  if (!title) return null;
+  const summary = lang === "en"
+    ? (row.summary_en?.trim() && !isLabelOnlyCopy(row.summary_en) && !hasChineseCopy(row.summary_en) ? row.summary_en.trim() : null)
+    : row.summary;
   // 条目页对 label-only 行回 404（detail.ts 的同一条规则）：卡片若照发，就是把一张 404 页面的
   // 分享卡递给爬虫——标题里只有 `title_zh:` 这类字段标签、没有可看的词。
   if (isLabelOnlyCopy(title) || isLabelOnlyCopy(summary)) return null;

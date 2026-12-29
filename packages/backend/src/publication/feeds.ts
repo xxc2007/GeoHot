@@ -1,8 +1,8 @@
 // RSS feeds. GUID = article id (isPermaLink=false), <link> = the site's page, pubDate = source
 // publication time. Summary feeds never carry content:encoded; full feeds inline bodies only for
 // sources that explicitly allow redistribution. Titles come from the site's name and categories.
-import { CATEGORY_LABELS, PUBLIC_API_CATEGORY_KEYS, type PublicApiCategoryKey } from "@aihot/contracts/taxonomy";
-import { bodyIsChinese } from "@aihot/contracts/copy";
+import { CATEGORY_LABELS, CATEGORY_LABELS_EN, PUBLIC_API_CATEGORY_KEYS, type PublicApiCategoryKey } from "@aihot/contracts/taxonomy";
+import { bodyIsChinese, hasChineseCopy } from "@aihot/contracts/copy";
 import { SITE, withSubject } from "@aihot/industry/site";
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
@@ -299,20 +299,22 @@ type EnFeedRow = {
   tr_en_html?: string | null; tr_en_text?: string | null; tr_en_complete?: boolean | null;
 };
 
-function englishCopy(r: EnFeedRow): { title: string; summary: string | null } {
+function englishCopy(r: EnFeedRow): { title: string | null; summary: string | null } {
   const fresh = r.english_source_revision !== null && r.english_source_revision === r.revision;
-  const enTitle = fresh && r.title_en?.trim() && !isLabelOnlyCopy(r.title_en) ? r.title_en.trim() : null;
-  const title = enTitle ?? (r.original_title?.trim() || r.title);
-  const enSummary = fresh && r.summary_en?.trim() && !isLabelOnlyCopy(r.summary_en) ? r.summary_en.trim() : null;
-  return { title, summary: enSummary ?? r.summary };
+  const enTitle = fresh && r.title_en?.trim() && !isLabelOnlyCopy(r.title_en) && !hasChineseCopy(r.title_en) ? r.title_en.trim() : null;
+  const original = r.original_title?.trim() && !hasChineseCopy(r.original_title) ? r.original_title.trim() : null;
+  const title = enTitle ?? original;
+  const enSummary = fresh && r.summary_en?.trim() && !isLabelOnlyCopy(r.summary_en) && !hasChineseCopy(r.summary_en) ? r.summary_en.trim() : null;
+  return { title, summary: enSummary };
 }
 
 function itemXmlEn(r: EnFeedRow, includeContent: boolean): string {
   const aihot = siteUrl(`/en/items/${r.id}`);
   const { title, summary } = englishCopy(r);
+  if (!title) return "";
   const sourceName = sourceNameFor("en", r.source_name, r.source_name_en, r.url);
   const description = `<p>${escapeXml(summary ?? "")}</p>\n<p>🔗 <a href="${escapeXml(r.url)}">Read the original</a></p>\n<p>via ${escapeXml(SITE.name)} · <a href="${aihot}">${aihot}</a></p>`;
-  const label = r.category ? CATEGORY_LABELS[r.category as PublicApiCategoryKey] : undefined;
+  const label = r.category ? CATEGORY_LABELS_EN[r.category as PublicApiCategoryKey] : undefined;
   const category = label ? `\n      <category>${escapeXml(label)}</category>` : "";
   let content = "";
   if (includeContent && r.syndicate) {
@@ -359,9 +361,10 @@ export async function itemFeedEn<K extends ItemFeedKind>(
     ${includeContent ? sql`LEFT JOIN articles a ON a.id = p.article_id AND p.syndicate
       LEFT JOIN translations tr_en ON tr_en.article_id = p.article_id AND tr_en.lang = 'en' AND tr_en.revision >= a.revision` : sql``}
     ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id DESC`;
+  const rowsWithTitle = rows.filter((r) => !!englishCopy(r).title);
   let meta: { title: string; description: string; homePath: string; selfPath: string; ttl: number };
   if (category) {
-    const label = CATEGORY_LABELS[category] ?? category;
+    const label = CATEGORY_LABELS_EN[category] ?? category;
     meta = {
       title: includeContent ? `${SITE.name} — ${label} (full text)` : `${SITE.name} — ${label}`,
       description: includeContent
@@ -378,5 +381,5 @@ export async function itemFeedEn<K extends ItemFeedKind>(
   } else {
     meta = { title: `${SITE.name} — Top Picks`, description: `The latest 50 English-ready picks, with links to the English item page and the original.`, homePath: "/en", selfPath: "/en/feed.xml", ttl: 30 };
   }
-  return channel(meta, rows.map((r) => itemXmlEn(r, includeContent)), rows[0] ? (rows[0].published_at ?? rows[0].discovered_at) : now, "en");
+  return channel(meta, rowsWithTitle.map((r) => itemXmlEn(r, includeContent)).filter(Boolean), rowsWithTitle[0] ? (rowsWithTitle[0].published_at ?? rowsWithTitle[0].discovered_at) : now, "en");
 }

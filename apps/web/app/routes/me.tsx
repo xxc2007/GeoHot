@@ -9,6 +9,7 @@ import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { pageMeta } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale, type Locale } from "../lib/i18n";
+import { SNAPSHOT_CHINESE_TITLE_EN, isChineseSnapshot, snapshotText } from "../lib/local-display";
 import { copy } from "../lib/i18n/pages/me";
 import { copy as feedCopy } from "../lib/i18n/feed";
 import { AccountApiError, openAccountPanel, reportHistoryClear, reportHistoryRemove, syncNowForced, uploadReaderAvatar, useAccount } from "../lib/account.ts";
@@ -31,7 +32,6 @@ import { buildSpaceStats, dayHeading, durationLabel, groupHistoryByDay, weekdayS
 import { fullDateTime, shortSourceName } from "../lib/format";
 import { buttonClass } from "../components/ui/Controls";
 import { ReaderAvatar } from "../components/ui/ReaderAvatar";
-import { MissingEnglishNotice } from "../components/ui/ChineseNotice";
 import { publicPath } from "../lib/public-path";
 import {
   IconBookmark,
@@ -114,18 +114,21 @@ function HistoryRow({
   compact?: boolean;
 }) {
   const cat = categoryLabel(item.category, locale);
+  const titleChinese = isChineseSnapshot(item.title, locale);
+  const title = snapshotText(item.title, locale, SNAPSHOT_CHINESE_TITLE_EN);
+  const sourceName = snapshotText(item.sourceName, locale, "");
+  const titleClass = "block text-[15px] font-semibold leading-[1.55] text-ink transition-colors hover:text-accent";
   return (
     <li className="group flex items-start gap-3 px-4 py-3.5 lg:px-5">
       <span className="num hidden w-10 shrink-0 pt-0.5 text-right text-[12px] text-ink-4 sm:block">{beijingTime(item.lastOpenedAt)}</span>
       <div className="min-w-0 flex-1">
-        <Link
-          to={localeAppPath("/items/" + item.id, locale)}
-          className="block text-[15px] font-semibold leading-[1.55] text-ink transition-colors hover:text-accent"
-        >
-          {item.title}
-        </Link>
+        {titleChinese ? (
+          <span className="block text-[15px] font-semibold leading-[1.55] text-ink">{title}</span>
+        ) : (
+          <Link to={localeAppPath("/items/" + item.id, locale)} className={titleClass}>{title}</Link>
+        )}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-4">
-          {item.sourceName && <span className="max-w-[16rem] truncate">{shortSourceName(item.sourceName)}</span>}
+          {sourceName && <span className="max-w-[16rem] truncate">{shortSourceName(sourceName)}</span>}
           {cat && <><span aria-hidden="true">·</span><span>{cat}</span></>}
           <span className="num sm:hidden">· {beijingTime(item.lastOpenedAt)}</span>
           {item.activeSeconds > 0 && (
@@ -164,20 +167,24 @@ function SavedRow({
   showNotes?: boolean;
 }) {
   const unavailable = status === "unavailable";
+  const titleChinese = isChineseSnapshot(item.title, locale);
+  const title = snapshotText(item.title, locale, SNAPSHOT_CHINESE_TITLE_EN);
+  const sourceName = snapshotText(item.sourceName, locale, "");
+  const summary = snapshotText(item.summary, locale, "");
   return (
     <li className={"flex items-start gap-3 px-4 py-4 lg:px-5" + (unavailable ? " opacity-70" : "")}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-4">
-          <span className="max-w-[16rem] truncate text-ink-3">{shortSourceName(item.sourceName)}</span>
+          {sourceName && <span className="max-w-[16rem] truncate text-ink-3">{shortSourceName(sourceName)}</span>}
           {item.publishedAt && <><span aria-hidden="true">·</span><span className="num">{fullDateTime(item.publishedAt)}</span></>}
           <span className="hidden sm:inline">· {c.saved.savedAtPrefix}<span className="num">{fullDateTime(item.savedAt)}</span></span>
         </div>
         <h3 className="mt-1.5 text-[15px] font-semibold leading-[1.55] text-ink">
-          {unavailable ? item.title : (
-            <Link to={localeAppPath("/items/" + item.id, locale)} className="transition-colors hover:text-accent">{item.title}</Link>
+          {unavailable || titleChinese ? title : (
+            <Link to={localeAppPath("/items/" + item.id, locale)} className="transition-colors hover:text-accent">{title}</Link>
           )}
         </h3>
-        {item.summary && <p className="mt-1 line-clamp-2 text-[13.5px] leading-[1.7] text-ink-3">{item.summary}</p>}
+        {summary && <p className="mt-1 line-clamp-2 text-[13.5px] leading-[1.7] text-ink-3">{summary}</p>}
         {showNotes && unavailable && <p className="mt-1.5 text-[12px] text-hot">{c.saved.unavailable}</p>}
         {showNotes && status === "summary-only" && <p className="mt-1.5 text-[12px] text-amber-ink">{c.saved.summaryOnly}</p>}
       </div>
@@ -231,7 +238,7 @@ export default function MySpacePage() {
       for (let i = 0; i < ids.length; i += 100) {
         try {
           const res = await fetch(
-            publicPath("/api/site/items/availability?ids=" + encodeURIComponent(ids.slice(i, i + 100).join(","))),
+            publicPath("/api/site/items/availability?ids=" + encodeURIComponent(ids.slice(i, i + 100).join(",")) + (locale === "en" ? "&lang=en" : "")),
             { signal: controller.signal },
           );
           if (!res.ok) continue;
@@ -569,10 +576,6 @@ export default function MySpacePage() {
           );
         })}
       </div>
-
-      {locale === "en" && (history.length > 0 || starred.length > 0) && (
-        <MissingEnglishNotice className="mt-3" message="Titles and sources in browsing history and saved items are the snapshots recorded when you read or saved them; they may be in Chinese." />
-      )}
 
       {tab === "overview" && (
         <div role="tabpanel" className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
