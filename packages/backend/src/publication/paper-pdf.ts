@@ -774,7 +774,7 @@ async function fetchLanding(landingUrl: string, deps: PaperPdfDeps): Promise<Lan
       headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5" },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (res.status === 404 || res.status === 410) {
+    if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410 || res.status === 451) {
       await cancelQuietly(res);
       return { kind: "none", reason: "landing_unreachable" };
     }
@@ -899,23 +899,23 @@ export async function resolvePaperPdf(input: PaperPdfInput, deps: PaperPdfDeps =
         if (candidates.length) {
           const outcome = await tryCandidates(candidates, deps);
           if (outcome.ok && outcome.link) return availableResolution(base, outcome.link);
-          if (outcome.transient) errors.push(outcome.reason ?? "network");
-          else definitiveNone = true;
+          // Unpaywall says OA, but no candidate verified as a PDF. Cache as none (30-day recheck)
+          // instead of retrying PDF-host failures; a blocked or unreachable link must not keep the
+          // article cycling through error backoff for hours.
+          definitiveNone = true;
         }
 
         // Fallback: Semantic Scholar's openAccessPdf when Unpaywall's links did not yield a PDF.
         // If every Unpaywall candidate pointed at a known publisher wall and failed, S2 would only
-        // hand back the same walled host; skip that lookup and cache the item as none.
+        // hand back the same walled host; skip that lookup and cache the item as none. S2's own
+        // 429/network failures are ignored: it is only a best-effort secondary index.
         const walledOnly = candidates.length > 0 && candidates.every((c) => isWalledPublisherHost(c.url));
         if (!walledOnly) {
           const s2 = await lookupSemanticScholar(doi, deps);
           if (s2.kind === "found" && s2.pdfUrl) {
             const s2Outcome = await tryCandidates([{ url: s2.pdfUrl, source: "semantic_scholar", license: s2.license, hostType: null }], deps);
             if (s2Outcome.ok && s2Outcome.link) return availableResolution(base, s2Outcome.link);
-            if (s2Outcome.transient) errors.push(s2Outcome.reason ?? "network");
-            else definitiveNone = true;
-          } else if (s2.kind === "error") {
-            errors.push(s2.reason);
+            definitiveNone = true;
           }
         } else {
           definitiveNone = true;
@@ -928,11 +928,10 @@ export async function resolvePaperPdf(input: PaperPdfInput, deps: PaperPdfDeps =
         if (s2.kind === "found" && s2.pdfUrl) {
           const s2Outcome = await tryCandidates([{ url: s2.pdfUrl, source: "semantic_scholar", license: s2.license, hostType: null }], deps);
           if (s2Outcome.ok && s2Outcome.link) return availableResolution(base, s2Outcome.link);
-          if (s2Outcome.transient) errors.push(s2Outcome.reason ?? "network");
-          else definitiveNone = true;
-        } else if (s2.kind === "error") {
-          errors.push(s2.reason);
+          definitiveNone = true;
         }
+        // S2 is a best-effort fallback: its 429/network failures do not turn an Unpaywall 404 into
+        // a retryable error; the item is cached as no_oa_location and rechecked in 30 days.
         if (definitiveNone) return { ...base, status: "none", reason: "no_direct_pdf" };
         if (errors.length) return makeError(base, errors[0]!);
         return { ...base, status: "none", reason: "no_oa_location" };
