@@ -4,6 +4,7 @@ import { withPublicRead } from "./read-budget.ts";
 // development's first appearance, so a new development brings it back up while a representative swap
 // never moves it; the representative is the first-party pick of the story's initiating fact.
 import type { GroupInfo, TimelineCard, TimelineFilters, TimelineResponse } from "@aihot/contracts/site";
+import { hasChineseCopy } from "@aihot/contracts/copy";
 import { beijingDate } from "@aihot/contracts/time";
 import { sql } from "../db.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
@@ -206,7 +207,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
       // Reports of the facts that have a selected report (the developments), counted once each.
       reportCount: new Set(reports.filter((r) => byFact.has(r.fact_id)).map((r) => r.article_id)).size,
       developmentCount: byFact.size,
-      latestDevelopment: newest && (q.lang !== "en" || !!newest.title_en?.trim())
+      latestDevelopment: newest && (q.lang !== "en" || (!!newest.title_en?.trim() && !hasChineseCopy(newest.title_en)))
         ? {
           factId: newest.public_id,
           title: q.lang === "en" ? newest.title_en!.trim() : newest.title,
@@ -225,8 +226,8 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const cards: TimelineCard[] = planned.flatMap(({ id, key, anchorAt, group }) => {
     const row = rows.get(id);
     if (!row) return [];
-    if (group) group.story = row.story_public_id
-      ? { publicId: row.story_public_id, title: (q.lang === "en" ? row.story_title_en ?? row.story_title : row.story_title) ?? "" }
+    if (group) group.story = row.story_public_id && (q.lang !== "en" || (!!row.story_title_en?.trim() && !hasChineseCopy(row.story_title_en)))
+      ? { publicId: row.story_public_id, title: (q.lang === "en" ? row.story_title_en!.trim() : row.story_title) ?? "" }
       : null;
     return [{ key, anchorAt, item: toFeedItemSummary(row, q.lang), group }];
   });

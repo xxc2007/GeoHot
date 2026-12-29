@@ -30,11 +30,15 @@ export async function itemAvailability(ids: string[], now = new Date(), lang: Si
   for (let i = 0; i < clean.length; i += CHUNK) {
     const batch = clean.slice(i, i + CHUNK);
     for (const id of batch) out[id] = "unavailable";
-    const rows = await sql<{ id: string; visibility: string; source_mode: string; selected: boolean; visible_after: Date | null; workflow_ready: boolean; body_mode: string; source_fulltext: boolean; has_copy: boolean; has_any_copy: boolean; body_quality_status: string | null; english_copy_ready: boolean; english_ready: boolean }[]>`
+    const rows = await sql<{ id: string; visibility: string; source_mode: string; selected: boolean; visible_after: Date | null; workflow_ready: boolean; body_mode: string; source_fulltext: boolean; has_copy: boolean; has_any_copy: boolean; has_english_title: boolean; body_quality_status: string | null; english_copy_ready: boolean; english_ready: boolean }[]>`
       SELECT p.article_id AS id, p.visibility, s.participation_mode AS source_mode, p.selected, p.visible_after,
         ${workflowReadyCondition()} AS workflow_ready, p.body_mode, s.site_fulltext AS source_fulltext,
         (p.title ~ ${CJK_COPY_PATTERN} AND nullif(btrim(p.summary), '') IS NOT NULL) AS has_copy,
         (nullif(btrim(p.title), '') IS NOT NULL AND nullif(btrim(p.summary), '') IS NOT NULL) AS has_any_copy,
+        (CASE WHEN (
+          (p.english_source_revision = p.revision AND nullif(btrim(p.title_en), '') IS NOT NULL AND p.title_en !~ ${CJK_COPY_PATTERN})
+          OR (nullif(btrim(p.original_title), '') IS NOT NULL AND p.original_title !~ ${CJK_COPY_PATTERN})
+        ) THEN true ELSE false END) AS has_english_title,
         r.body_quality_status,
         (CASE WHEN ${englishCopyCondition()} THEN true ELSE false END) AS english_copy_ready,
         (CASE WHEN ${needEnglishReady ? englishReadyCondition(now) : sql`false`} THEN true ELSE false END) AS english_ready
@@ -45,10 +49,12 @@ export async function itemAvailability(ids: string[], now = new Date(), lang: Si
         AND (NOT p.selected OR p.visible_after <= ${now})`;
     for (const r of rows) {
       if (!itemHasPage({ visibility: r.visibility, sourceMode: r.source_mode, selected: r.selected, visibleAfter: r.visible_after }, now)) continue;
-      // /en strict 的详情页对缺英文的条目也给 200 回退页（标题/摘要 + 原文入口）；availability 同口径：
-      // 英文本条不达标时按 summary-only 记，而不是 unavailable（机器出口与页面的同一件事）。
-      if (enStrict && !(englishPolicy().membership === "english" ? r.english_ready : r.english_copy_ready)) {
-        out[r.id] = r.has_any_copy ? "summary-only" : "unavailable";
+      // /en strict 的详情页只在有英文标题（英文稿标题或英文原题）时打开；没有英文标题就是 404，
+      // availability 必须与页面同口径（不能再按中文标题说有摘要页）。
+      if (enStrict) {
+        if (!r.has_english_title) continue;
+        const full = englishPolicy().membership === "english" ? r.english_ready : (r.english_copy_ready && r.workflow_ready);
+        out[r.id] = full && r.body_mode === "full" && r.source_fulltext ? "public" : "summary-only";
         continue;
       }
       // 英文成员模式下，页面是否「完整可读」由英文门自己回答，不再借中文 workflow 判定。

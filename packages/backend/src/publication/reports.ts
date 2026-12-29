@@ -41,6 +41,16 @@ interface Availability {
   publishedAt: Date | null;
 }
 
+/** 英文刊面的角色词：成刊快照里存的是中文（媒体/官方…），英文读取投影成英文，未识别的中文角色给中性词。 */
+const ROLE_LABELS_EN: Record<string, string> = { 媒体: "Media", 官方: "Official", 机构: "Agency", 研究: "Research", 个人: "Individual", 其他: "Other" };
+function roleLabelFor(lang: SiteLang, role: string | null | undefined): string | null {
+  if (!role) return null;
+  const text = role.trim();
+  if (!text) return null;
+  if (lang !== "en" || !hasChineseCopy(text)) return text;
+  return ROLE_LABELS_EN[text] ?? "Source";
+}
+
 /** 英文刊面只在 `revision_en = revision` 时采用；旧刊的引用文字只认自己的写时快照。 */
 function englishContentOf(r: { content_en: ReportEnglishContent | null; revision_en: number | null; revision: number }): ReportEnglishContent | null {
   return r.content_en && r.revision_en === r.revision ? r.content_en : null;
@@ -55,9 +65,9 @@ function englishReportReady(kind: ReportKind, content: Record<string, any>, en: 
   if (!en) return false;
   // 与 `loadReport` 的 `proseEnglish` 逐字同一条：daily 的 sections 标签不算散文，lead 被身份守卫
   // 删掉时这一期就不该被索引先列出来；周/月报的大标题与总述同理。
-  const lead = content.lead ? en.lead ?? null : null;
-  const headline = kind === "daily" ? null : (en.headline?.trim() ? en.headline : null);
-  const overview = en.overview?.trim() ? en.overview : null;
+  const lead = content.lead && en.lead && !hasChineseCopy(en.lead.title) && !hasChineseCopy(en.lead.leadParagraph) ? en.lead : null;
+  const headline = kind === "daily" ? null : (en.headline?.trim() && !hasChineseCopy(en.headline) ? en.headline : null);
+  const overview = en.overview?.trim() && !hasChineseCopy(en.overview) ? en.overview : null;
   if (!lead && !headline && !overview) return false;
   const snaps = snapshotMap(en);
   // 引用快照必须覆盖版面上印出来的全部条目（日报含快讯）；旧刊少一条快照就按「还没有英文版」回答，
@@ -197,15 +207,16 @@ export async function reportIndexRows(kind: ReportKind, limit: number, englishOn
  * `lang='en'` reads the write-time English snapshot (`content_en`) and falls back to Chinese.
  */
 export function reportHeadline(content: Record<string, any>, kind: "daily" | "periodic", gone: Set<string>, lang: SiteLang = "zh", enContent?: ReportEnglishContent | null): string | null {
-  if (lang === "en" && enContent) {
-    if (kind === "daily" && enContent.lead?.title) return String(enContent.lead.title);
-    const own = kind === "periodic" ? (enContent.headline?.trim() ? enContent.headline : null) : null;
+  if (lang === "en") {
+    if (!enContent) return null;
+    if (kind === "daily" && enContent.lead?.title && !hasChineseCopy(enContent.lead.title)) return String(enContent.lead.title);
+    const own = kind === "periodic" ? (enContent.headline?.trim() && !hasChineseCopy(enContent.headline) ? enContent.headline : null) : null;
     if (own) return own;
     const snaps = snapshotMap(enContent);
     const items: Array<Record<string, any>> = kind === "daily" ? (content.sections ?? []).flatMap((s: any) => s.items ?? []) : (content.themes ?? []).flatMap((t: any) => t.storyRefs ?? []);
     const first = items.find((i) => !i.itemId || !gone.has(i.itemId));
     const snap = first?.itemId ? snaps.get(String(first.itemId)) : undefined;
-    if (snap?.title) return snap.title;
+    return snap?.title && !hasChineseCopy(snap.title) ? snap.title : null;
   }
   if (kind === "daily" && content.lead?.title) return String(content.lead.title);
   const own = kind === "periodic" ? periodicHeadline(content) : null;
@@ -244,12 +255,15 @@ function citationFrom(raw: Record<string, any>, avail: Map<string, Availability>
   const a = id ? avail.get(id) : undefined;
   // 引用文字只认成刊时的英文快照；缺快照才回退 `content` 的中文，并用 textLocale 标记。
   const snap = lang === "en" && id ? snaps.get(id) : undefined;
-  const { title, summary } = citationCopy(raw, snap);
+  const copy = citationCopy(raw, snap);
+  const title = lang === "en" && hasChineseCopy(copy.title) ? "" : copy.title;
+  const summary = lang === "en" && copy.summary && hasChineseCopy(copy.summary) ? null : copy.summary;
   const sourceUrl = String(raw.sourceUrl ?? raw.links?.original ?? "");
   const rawSourceName = String(raw.sourceName ?? raw.source?.name ?? "");
-  // 写时快照优先；没有快照时英文页用英文名或域名，不把中文信源名印在英文刊面上。
-  const sourceName = snap?.sourceName?.trim() ? snap.sourceName : sourceNameFor(lang, rawSourceName, null, sourceUrl);
-  const role = snap ? snap.role : (raw.role ?? null);
+  // 写时快照优先；英文页任何情况下都不把中文信源名印在刊面上（缺英文名落到域名）。
+  const nameCandidate = snap?.sourceName?.trim() ? snap.sourceName : rawSourceName;
+  const sourceName = lang === "en" ? sourceNameFor("en", nameCandidate, null, sourceUrl) : (snap?.sourceName?.trim() ? snap.sourceName : sourceNameFor(lang, rawSourceName, null, sourceUrl));
+  const role = roleLabelFor(lang, snap?.role ?? raw.role ?? null);
   const textLocale = textLocaleOf(title, summary);
   // Items absent from this database (older than the imported window) stay cited as they were published.
   const available = id ? (a ? a.available : true) : true;
@@ -374,19 +388,15 @@ export async function loadReport(kind: ReportKind, key: string, lang: SiteLang =
   const sections = kind === "daily"
     ? (c.sections ?? []).map((s: any, i: number) => {
       const overlay = en?.sections?.[i];
-      return {
-        label: overlay?.label?.trim() ? String(overlay.label) : String(s.label),
-        summary: overlay?.summary ?? null,
-        items: (s.items ?? []).map(cite),
-      };
+      const label = overlay?.label?.trim() && !hasChineseCopy(overlay.label) ? String(overlay.label) : (lang === "en" ? `Section ${i + 1}` : String(s.label));
+      const summary = overlay?.summary && !hasChineseCopy(overlay.summary) ? overlay.summary : null;
+      return { label, summary, items: (s.items ?? []).map(cite) };
     })
     : (c.themes ?? []).map((t: any, i: number) => {
       const overlay = en?.themes?.[i];
-      return {
-        label: overlay?.heading?.trim() ? String(overlay.heading) : String(t.heading),
-        summary: overlay?.summary ?? t.summary ?? null,
-        items: (t.storyRefs ?? []).map(cite),
-      };
+      const label = overlay?.heading?.trim() && !hasChineseCopy(overlay.heading) ? String(overlay.heading) : (lang === "en" ? `Theme ${i + 1}` : String(t.heading));
+      const summary = overlay?.summary && !hasChineseCopy(overlay.summary) ? overlay.summary : (lang === "en" ? null : t.summary ?? null);
+      return { label, summary, items: (t.storyRefs ?? []).map(cite) };
     });
   const labelled: Array<ReportCitation & { label: string }> = sections.flatMap((s: { label: string; items: ReportCitation[] }) => s.items.map((i) => ({ ...i, label: s.label })));
   // Weekly and monthly reports carry the editor's reading order across themes.
@@ -403,10 +413,10 @@ export async function loadReport(kind: ReportKind, key: string, lang: SiteLang =
   const highlights = highlightIds.length
     ? highlightIds.map((id) => all.find((x: ReportCitation) => x.itemId === id)).filter((x): x is ReportCitation => !!x)
     : all.slice(0, 3);
-  const headline = kind === "daily" ? null : (en?.headline?.trim() ? String(en.headline) : (lang === "en" ? null : periodicHeadline(c)));
-  // /en 的导语与总述不拿中文兜底：缺英文时整期由 strict 门挡下，fallback 模式下也宁可不写这段。
-  const lead = c.lead ? (en?.lead ?? (lang === "en" ? null : c.lead)) : null;
-  const overview = en?.overview?.trim() ? en.overview : (lang === "en" ? null : (c.overview ?? null));
+  const headline = kind === "daily" ? null : (en?.headline?.trim() && !hasChineseCopy(en.headline) ? String(en.headline) : (lang === "en" ? null : periodicHeadline(c)));
+  // /en 的导语与总述不拿中文兜底：缺英文时整节不写；中文页照旧。
+  const lead = c.lead ? (en?.lead && !hasChineseCopy(en.lead.title) && !hasChineseCopy(en.lead.leadParagraph) ? en.lead : (lang === "en" ? null : c.lead)) : null;
+  const overview = en?.overview?.trim() && !hasChineseCopy(en.overview) ? en.overview : (lang === "en" ? null : (c.overview ?? null));
   const text = [lead?.leadParagraph ?? "", overview ?? "", ...cited.map((i: ReportCitation) => `${i.title}${i.summary ?? ""}`)].join("");
   // A weekly or monthly's picture comes from its first highlight and is captioned with that story.
   const leadItem = kind === "daily" ? leadItemOf(lead?.title, highlights, all) : (highlights[0] ?? all[0]);
@@ -421,7 +431,7 @@ export async function loadReport(kind: ReportKind, key: string, lang: SiteLang =
     ? (lang === "en" ? `Daily · ${key}` : `${withSubject("日报")} · ${key}`)
     : (lang === "en"
       // 英文页没有英文大标题时用期名，不拿 content.title（「GEOHOT 月报 · 2026-10」）当中文兜底。
-      ? (en?.headline?.trim() ? String(en.headline) : `${kind === "weekly" ? "Weekly" : "Monthly"} · ${key}`)
+      ? (en?.headline?.trim() && !hasChineseCopy(en.headline) ? String(en.headline) : `${kind === "weekly" ? "Weekly" : "Monthly"} · ${key}`)
       : String(c.title ?? (kind === "weekly" ? `${SITE.name} 周报 · ${key}` : `${SITE.name} 月报 · ${key}`)));
   // 语种判定与索引门共用 `englishReportReady`：同一期在索引里能读到，点进来就不能是 404。
   const textLocale = lang === "en"
@@ -556,7 +566,8 @@ export async function listReports(kind: ReportKind, limit = INDEX_LIMIT, lang: S
         // The issue's own number, stamped at publication (migration 0048). Not derived from position:
         // past the newest-400 window a position stops meaning anything, and a number must never move.
         no: r.issue_no ?? null,
-        textLocale: textLocaleOf(title, null),
+        // 英文索引里的每一条都是英文标题（缺英文标题的已换成 Daily · key 期名），不要误算成 mixed 触发中文提示。
+        textLocale: lang === "en" ? "en" : textLocaleOf(title, null),
       };
     });
   return entries;
@@ -756,6 +767,73 @@ export async function v1Report(kind: ReportKind, key: string): Promise<V1DailyBo
   // `V1WeeklyBody` and the monthly branch would not compile.
   if (kind === "weekly") return { schemaVersion: 1 as const, report: { week: r.key, ...fields } };
   return { schemaVersion: 1 as const, report: { month: r.key, ...fields } };
+}
+
+
+/** English v1 shapes for the agent's /daily /weekly /monthly answers; strict English editions only. */
+export function v1ReportEn(kind: "daily", key: string): Promise<V1DailyBody | null>;
+export function v1ReportEn(kind: "weekly", key: string): Promise<V1WeeklyBody | null>;
+export function v1ReportEn(kind: "monthly", key: string): Promise<V1MonthlyBody | null>;
+export function v1ReportEn(kind: "weekly" | "monthly", key: string): Promise<V1WeeklyBody | V1MonthlyBody | null>;
+export async function v1ReportEn(kind: ReportKind, key: string): Promise<V1DailyBody | V1WeeklyBody | V1MonthlyBody | null> {
+  const wanted = key === "latest" ? (await listReports(kind, 1, "en"))[0]?.key ?? null : key;
+  if (!wanted) return null;
+  const report = await loadReport(kind, wanted, "en");
+  if (!report) return null;
+  const url = kind === "daily" ? dailyUrl(report.key) : reportUrl(kind, report.key);
+  const itemOf = (c: ReportCitation) => {
+    const links = { aihot: c.itemId && c.available && c.hasPage ? itemUrl(c.itemId) : null, original: c.sourceUrl };
+    return {
+      title: c.title,
+      summary: c.summary ?? "",
+      source: { name: c.sourceName },
+      links,
+      attribution: attribution(links.aihot ?? url),
+    };
+  };
+  if (kind === "daily") {
+    return {
+      schemaVersion: 1 as const,
+      report: {
+        date: report.key,
+        generatedAt: report.generatedAt,
+        windowStart: report.windowStart,
+        windowEnd: report.windowEnd,
+        links: { aihot: url },
+        attribution: attribution(url),
+        lead: report.lead ? { title: report.lead.title, leadParagraph: report.lead.leadParagraph } : null,
+        sections: report.sections.map((s) => ({ label: s.label, items: s.items.map(itemOf) })),
+        flashes: report.flashes.map((c) => ({
+          title: c.title,
+          source: { name: c.sourceName },
+          links: { aihot: c.itemId && c.available && c.hasPage ? itemUrl(c.itemId) : null, original: c.sourceUrl },
+          publishedAt: new Date(c.publishedAt ?? report.generatedAt).toISOString(),
+          attribution: attribution(c.itemId && c.available && c.hasPage ? itemUrl(c.itemId)! : url),
+        })),
+      },
+    };
+  }
+  const fields: V1PeriodicReportFields = {
+    periodStart: report.windowStart.slice(0, 10),
+    periodEnd: report.windowEnd.slice(0, 10),
+    generatedAt: report.generatedAt,
+    windowStart: report.windowStart,
+    windowEnd: report.windowEnd,
+    links: { aihot: url },
+    attribution: attribution(url),
+    headline: report.title,
+    overview: report.overview,
+    sections: report.sections.map((s) => ({
+      label: s.label,
+      summary: s.summary,
+      items: s.items.map((c) => ({
+        ...itemOf(c),
+        publishedAt: c.publishedAt ?? null,
+      })),
+    })),
+  };
+  if (kind === "weekly") return { schemaVersion: 1 as const, report: { week: report.key, ...fields } };
+  return { schemaVersion: 1 as const, report: { month: report.key, ...fields } };
 }
 
 // Call sites (the routes, the MCP server) keep reading these names; they are thin wrappers now.

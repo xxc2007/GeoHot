@@ -1,6 +1,33 @@
 {
-  "latestVersion": "2026-12-28T23:55",
+  "latestVersion": "2026-12-29T12:40",
   "releases": [
+    {
+      "date": "2026-12-29",
+      "time": "12:40",
+      "major": false,
+      "kind": "修复",
+      "title": "英文版全站不再回退中文",
+      "body": [
+        "英文站页面与 lang=en 接口不再出现中文回退：缺英文的条目、事件、报刊、主题、搜索与热榜直接过滤或以英文替代，中文版保持原样。",
+        "英文条目页去掉中文事件名、中文主题、中文信源与中文原题；主题、更新日志、日报角色与 RSS 分类名都按英文投影，下载导出与分享图同步。",
+        "英文阅读记录与收藏里的旧中文快照在英文界面改为中性英文占位；英文 sitemap 只列真有英文版的页面，不再列会 404 的期次。"
+      ],
+      "en": {
+        "title": "No more Chinese fallbacks on the English site",
+        "body": [
+          "English pages and lang=en APIs no longer fall back to Chinese: untranslated items, stories, reports, topics, search results and trending entries are filtered out or replaced with English, while Chinese pages are unchanged.",
+          "English item pages drop Chinese story titles, topics, source names and original titles; topics, changelog, daily-report roles and RSS category labels use English projections, and exports and share images follow.",
+          "Old Chinese snapshots in English reading history and saved items show a neutral English placeholder; the English sitemap lists only pages with a genuine English edition, never ones that would 404."
+        ]
+      },
+      "tags": [
+        "english",
+        "web",
+        "api",
+        "rss",
+        "seo"
+      ]
+    },
     {
       "date": "2026-12-28",
       "time": "23:55",

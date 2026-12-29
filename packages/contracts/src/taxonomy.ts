@@ -8,6 +8,22 @@ export const CATEGORY_KEYS = CATEGORIES.map((c) => c.key) as unknown as readonly
 /** Website tab labels. */
 export const CATEGORY_LABELS = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label])) as Record<CategoryKey, string>;
 
+/** English tab/feed labels, one per category key. Used by English feeds, share cards and exports. */
+export const CATEGORY_LABELS_EN: Record<CategoryKey, string> = {
+  physical: "Physical geography",
+  human: "Human geography",
+  regional: "Regional geography",
+  geopolitics: "Political geography",
+  histgeo: "Historical geography",
+  frontier: "Frontier research",
+  geotech: "GIS",
+};
+
+export function categoryLabelFor(lang: "zh" | "en", key: CategoryKey | null | undefined): string {
+  if (!key) return "";
+  return lang === "en" ? CATEGORY_LABELS_EN[key] : CATEGORY_LABELS[key];
+}
+
 /** The public API, RSS and MCP use the same categories as the website. */
 export const PUBLIC_API_CATEGORY_KEYS = CATEGORY_KEYS;
 export type PublicApiCategoryKey = CategoryKey;

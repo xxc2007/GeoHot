@@ -1,14 +1,18 @@
 // Small site-wide facts for the web shell (e.g. the changelog red-dot anchor).
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { hasChineseCopy } from "@aihot/contracts/copy";
+import type { SiteLang } from "@aihot/contracts/site";
 import { REPO_ROOT } from "../config.ts";
 
 export interface ChangelogRelease {
   date: string;
   time: string;
-  kind: "更新" | "优化" | "公告" | "下线" | "修复";
+  kind: string;
   title: string;
   body: string[];
+  /** 英文版标题与正文（industry/changelog.json 可选字段）；/en 只读这一份。 */
+  en?: { title: string; body: string[] };
   major?: boolean;
   /** 按发布顺序编号的站点版本：2.0.0 = 2026-10-24 重大更新，此后逐版递增；此前从 1.0.0 起算。 */
   version?: string;
@@ -38,6 +42,34 @@ export function withVersionNumbers(data: { latestVersion: string; releases: Chan
     versions[i] = `${era}.0.${patch}`;
   }
   return { latestVersion: data.latestVersion, releases: data.releases.map((r, i) => ({ ...r, version: versions[i] })) };
+}
+
+/** changelog 的故事类型（数据里是中文）→ 英文链接/筛选值。 */
+const CHANGELOG_KIND_EN: Record<string, string> = {
+  更新: "Update", 新增: "Added", 优化: "Improved", 公告: "Notice", 修复: "Fix", 改进: "Improved", 调整: "Adjusted",
+};
+
+/**
+ * 英文读取投影：只保留有英文版（且英文里没有中文）的条目，kind 也换成英文标签。
+ * 版本号在投影前计算，所以筛选英文条目不会改变任何版本号。
+ */
+export function changelogForLang(data: { latestVersion: string; releases: ChangelogRelease[] }, lang: SiteLang) {
+  if (lang !== "en") return data;
+  const releases = data.releases.flatMap((r) => {
+    const en = r.en;
+    if (!en?.title?.trim() || hasChineseCopy(en.title) || en.body.some((line) => hasChineseCopy(line))) return [];
+    const kind = CHANGELOG_KIND_EN[r.kind] ?? "Update";
+    return [{
+      date: r.date,
+      time: r.time,
+      kind,
+      title: en.title,
+      body: en.body,
+      ...(r.major ? { major: true } : {}),
+      ...(r.version ? { version: r.version } : {}),
+    }];
+  });
+  return { latestVersion: data.latestVersion, releases };
 }
 
 let changelogCache: { mtimeMs: number; data: { latestVersion: string; releases: ChangelogRelease[] } } | null = null;

@@ -129,7 +129,7 @@ export function llmsTxtEn(opts: { hasDailies: boolean }): string {
   lines.push(`- [Public API v1 · Items](${siteUrl("/api/v1/items")}?lang=en): JSON; add lang=en to get the English projection. Supports mode=selected/all, window=24h/7d, by=timeline/published, category, q, limit, cursor`);
   lines.push(`- [Public API v1 · Hot topics](${siteUrl("/api/v1/hot-topics")}): Top 10 multi-source stories (Chinese titles)`);
   lines.push(`- [Public API v1 · Story](${siteUrl("/api/v1/stories/")}{publicId}): event timeline and digest (Chinese)`);
-  lines.push(`- [Agent Markdown guide](${siteUrl("/api/v1/agent")}?lang=en): which Markdown address answers which question. lang=en answers in English on the guide, /latest and /search; hot, story and report answers remain Chinese for now`);
+  lines.push(`- [Agent Markdown guide](${siteUrl("/api/v1/agent")}?lang=en): which Markdown address answers which question. lang=en answers in English on the guide, /latest, /search, /hot, /stories and the daily, weekly and monthly reports when an English edition exists`);
   lines.push(`- [OpenAPI 3.1](${siteUrl("/openapi-v1.json")}): machine-readable REST contract`);
   lines.push(`- [English sitemap](${siteUrl("/en/sitemap.xml")}): sitemap index of English-ready pages`);
   lines.push(`- [MCP Server](${siteUrl("/api/mcp")}): remote Streamable HTTP, ${MCP_TOOLS.length} read-only tools (Chinese answers)`);
@@ -141,7 +141,7 @@ export function llmsTxtEn(opts: { hasDailies: boolean }): string {
   lines.push(`- [Event archive](${u("/stories")}): multi-source stories, newest first`);
   lines.push(`- [Topics](${u("/topics")}): thematic hubs for places, agencies and fields`);
   lines.push(`- [Agent access](${u("/agent")}): MCP / RSS / REST API / Agent Markdown`);
-  if (opts.hasDailies) lines.push(`- [Daily](${u("/daily")}): the daily geography briefing (Chinese edition)`);
+  if (opts.hasDailies) lines.push(`- [Daily](${u("/daily")}): the daily geography briefing (English edition when available)`);
   lines.push(`- [About](${u("/about")}): what ${SITE.name} is and how stories are selected`);
   lines.push("");
   lines.push("## Notes", "");

@@ -5,6 +5,7 @@
 import type { SiteLang, SiteStats } from "@aihot/contracts/site";
 import { sql } from "../db.ts";
 import { cached, type Cached } from "../lib/cache.ts";
+import { hasChineseCopy } from "@aihot/contracts/copy";
 import { selectedCondition } from "../publication/items.ts";
 import { listReports } from "../publication/reports.ts";
 import { sourceNameFor } from "../publication/source-name.ts";
@@ -91,15 +92,20 @@ async function querySiteStats(now: Date, lang: SiteLang = "zh"): Promise<SiteSta
       name: sourceNameFor(lang, s.name, s.name_en, s.canonical_url),
       kind: s.kind,
       heatOnly: s.heat_only,
-      ...(s.name_en?.trim() ? { nameEn: s.name_en } : {}),
+      ...(s.name_en?.trim() && !hasChineseCopy(s.name_en) ? { nameEn: s.name_en } : {}),
     })),
-    latest: latest.map((l) => ({
-      id: l.id,
-      title: en && l.title_en?.trim() ? l.title_en : l.title,
-      source: sourceNameFor(lang, l.source, l.source_name_en, l.url),
-      ...(l.title_en?.trim() ? { titleEn: l.title_en } : {}),
-      ...(l.source_name_en?.trim() ? { sourceNameEn: l.source_name_en } : {}),
-    })),
+    latest: latest.flatMap((l) => {
+      const titleEn = l.title_en?.trim() && !hasChineseCopy(l.title_en) ? l.title_en.trim() : null;
+      const title = en ? titleEn : l.title;
+      if (en && !title) return [];
+      return [{
+        id: l.id,
+        title: title ?? "",
+        source: sourceNameFor(lang, l.source, l.source_name_en, l.url),
+        ...(titleEn ? { titleEn } : {}),
+        ...(l.source_name_en?.trim() && !hasChineseCopy(l.source_name_en) ? { sourceNameEn: l.source_name_en } : {}),
+      }];
+    }),
   };
   return value;
 }

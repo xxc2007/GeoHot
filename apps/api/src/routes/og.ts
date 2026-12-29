@@ -1,7 +1,7 @@
 // Share images (1200×630 PNG) for pages, items, reports, topics and events. Only public content
 // gets a card; anything else is a real 404.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
+import { CATEGORY_LABELS, CATEGORY_LABELS_EN } from "@aihot/contracts/taxonomy";
 import { beijingDate } from "@aihot/contracts/time";
 import { loadItemShare } from "@aihot/backend/publication/og";
 import { loadItemDetail, siteItemDetail } from "@aihot/backend/publication/detail";
@@ -113,7 +113,7 @@ export function registerOg(app: FastifyInstance) {
     if (!d) return notFound(reply);
     reply.header("X-Accel-Expires", ARTICLE_IMAGE_ORIGIN_SECONDS);
     return send(req, reply, {
-      kicker: d.category ? CATEGORY_LABELS[d.category] : (lang === "en" ? "Update" : withSubject("动态")),
+      kicker: d.category ? (lang === "en" ? CATEGORY_LABELS_EN[d.category] : CATEGORY_LABELS[d.category]) : (lang === "en" ? "Update" : withSubject("动态")),
       title: d.title,
       subtitle: d.summary,
       meta: `${d.source.name.replace(/（[^）]*）\s*$/, "")} · ${beijingDate(d.timelineAt)}`,
@@ -130,7 +130,7 @@ export function registerOg(app: FastifyInstance) {
     if (!d) return notFound(reply);
     const poster: Poster = {
       url: `${config.siteUrl}/items/${d.id}`,
-      kicker: d.category ? CATEGORY_LABELS[d.category] : (lang === "en" ? "Update" : withSubject("动态")),
+      kicker: d.category ? (lang === "en" ? CATEGORY_LABELS_EN[d.category] : CATEGORY_LABELS[d.category]) : (lang === "en" ? "Update" : withSubject("动态")),
       title: d.title,
       summary: d.summary,
       source: d.source.name.replace(/（[^）]*）\s*$/, ""),

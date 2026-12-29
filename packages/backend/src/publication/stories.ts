@@ -47,9 +47,11 @@ function reportView(r: StoryReport, lang: SiteLang = "zh"): StoryReportView {
   const en = lang === "en";
   // /en 的报道标题：有英文稿用英文稿，否则用信源原题（若原题本来不是中文）；两者都没有就留空，
   // 由 loadStoryDetail 从英文时间线里过滤掉，不拿中文整理标题兜底。
-  const title = en ? (r.titleEn?.trim() || (r.originalTitle && !hasChineseCopy(r.originalTitle) ? r.originalTitle.trim() : "")) : r.title;
+  const title = en
+    ? (r.titleEn?.trim() && !hasChineseCopy(r.titleEn) ? r.titleEn.trim() : (r.originalTitle && !hasChineseCopy(r.originalTitle) ? r.originalTitle.trim() : ""))
+    : r.title;
   // 英文页没有英文摘要就不显示摘要：中文回退只属于 fallback 模式，strict 下这条报道不该在英文时间线里夹中文。
-  const summary = en ? (r.summaryEn?.trim() ? r.summaryEn : null) : r.summary;
+  const summary = en ? (r.summaryEn?.trim() && !hasChineseCopy(r.summaryEn) ? r.summaryEn.trim() : null) : r.summary;
   const sourceName = sourceNameFor(lang, r.sourceName, r.sourceNameEn, r.url);
   return {
     id: r.id,
@@ -90,20 +92,20 @@ const developments = facts
       const members = byFact.get(f.id)!;
       const rep = [...members].sort((a, b) => Number(b.firstParty) - Number(a.firstParty) || Number(b.selected) - Number(a.selected) || a.at.getTime() - b.at.getTime())[0]!;
       const first = members.reduce((m, r) => (r.at < m ? r.at : m), members[0]!.at);
-      const title = en && f.title_en?.trim() ? f.title_en : f.title;
+      const title = en ? (f.title_en?.trim() && !hasChineseCopy(f.title_en) ? f.title_en.trim() : "") : f.title;
       return { factId: f.public_id, title, occurredAt: f.occurred_at?.toISOString() ?? null, firstReportAt: first.toISOString(), reportCount: members.length, representative: rep };
     })
     // 英文页只列有英文标题的进展；没有英文的进展留在时间线里（报道本身还有英文标题），
     // 但不在「事件进展」那一栏夹一行中文。
-    .filter((d) => !en || !hasChineseCopy(d.title))
+    .filter((d) => !en || (!!d.title && !hasChineseCopy(d.title)))
     .sort((a, b) => Date.parse(b.firstReportAt) - Date.parse(a.firstReportAt));
 
   return { s: {
     ...s,
-    title: en && s.title_en?.trim() ? s.title_en : s.title,
-    summary: en ? (s.summary_en?.trim() ? s.summary_en : null) : s.summary,
-    digest: en ? (s.digest_en?.trim() ? s.digest_en : s.digest) : s.digest,
-    latest: en ? (s.latest_en?.trim() ? s.latest_en : null) : s.latest,
+    title: en ? (s.title_en?.trim() && !hasChineseCopy(s.title_en) ? s.title_en.trim() : "") : s.title,
+    summary: en ? (s.summary_en?.trim() && !hasChineseCopy(s.summary_en) ? s.summary_en.trim() : null) : s.summary,
+    digest: en ? (s.digest_en?.trim() && !hasChineseCopy(s.digest_en) ? s.digest_en.trim() : null) : s.digest,
+    latest: en ? (s.latest_en?.trim() && !hasChineseCopy(s.latest_en) ? s.latest_en.trim() : null) : s.latest,
   }, reports, developments };
 }
 
@@ -147,7 +149,7 @@ export async function loadStoryDetail(storyId: number, now = new Date(), lang: S
   // Without a digest or a summary of its own, the story opens with its first development's representative report.
   const origin = developments[developments.length - 1]?.representative;
   const visibleDevelopments = developments.filter((d) => !en || !!reportView(d.representative, lang).title);
-  const excerptText = origin ? (en ? (origin.summaryEn?.trim() || (origin.summary && !hasChineseCopy(origin.summary) ? origin.summary : null)) : origin.summary) : null;
+  const excerptText = origin ? (en ? (origin.summaryEn?.trim() && !hasChineseCopy(origin.summaryEn) ? origin.summaryEn.trim() : null) : origin.summary) : null;
   return {
     publicId: s.public_id,
     title: s.title,
@@ -182,9 +184,9 @@ export async function loadStoryDetail(storyId: number, now = new Date(), lang: S
     officialReports: visibleReports.filter((r) => r.firstParty).slice(0, 12).map((r) => reportView(r, lang)),
     timeline: visibleViews.slice(0, 100),
     heat: heat.map((h): HeatPoint => ({ hour: h.hour.toISOString(), heat: Number(h.heat), participants: h.participants })),
-    related: related.map((r) => ({ publicId: r.public_id, title: lang === "en" && r.title_en?.trim() ? r.title_en : r.title, relation: r.relation, latestAt: r.latest_at?.toISOString() ?? null }))
+    related: related.map((r) => ({ publicId: r.public_id, title: lang === "en" && r.title_en?.trim() && !hasChineseCopy(r.title_en) ? r.title_en.trim() : (lang === "en" ? "" : r.title), relation: r.relation, latestAt: r.latest_at?.toISOString() ?? null }))
       // 相关事件没有英文标题就不在英文页露出来（中文页照旧）。
-      .filter((r) => lang !== "en" || !hasChineseCopy(r.title)),
+      .filter((r) => lang !== "en" || (!!r.title && !hasChineseCopy(r.title))),
   };
 }
 
@@ -308,7 +310,34 @@ export async function loadHot(lang: SiteLang = "zh"): Promise<HotResponse> {
 // v1 shapes (ranks and counts only; no heat values)
 // ---------------------------------------------------------------------------
 
-export async function v1HotTopics() {
+export async function v1HotTopics(lang: SiteLang = "zh") {
+  if (lang === "en") {
+    const ranking = await latestHotRanking("en");
+    const extras = ranking ? await rankingExtras(ranking, "en") : null;
+    const items = (ranking?.entries ?? []).flatMap((e) => {
+      const text = extras?.text(e);
+      if (!text?.title) return [];
+      const sourceNames = extras!.sourceNames(e);
+      const name = e.representativeSource ? extras!.sourceName(e.representativeSource) : (sourceNames[0] ?? SITE.name);
+      return [{
+        rank: e.rank,
+        id: e.representativeItemId ?? e.storyPublicId,
+        title: text.title,
+        source: { name },
+        links: {
+          aihot: e.representativeItemId ? itemUrl(e.representativeItemId) : storyUrl(e.storyPublicId),
+          original: e.representativeUrl ?? storyUrl(e.storyPublicId),
+          story: storyUrl(e.storyPublicId),
+        },
+        sourceCount: e.sourceCount,
+        signalCount: e.signalCount,
+        participantCount: e.participantCount,
+        sourceNames,
+        latestAt: new Date(e.latestAt).toISOString(),
+      }];
+    });
+    return { schemaVersion: 1 as const, count: items.length, items };
+  }
   const ranking = await latestHotRanking();
   const items = (ranking?.entries ?? []).map((e) => ({
     rank: e.rank,
@@ -329,10 +358,53 @@ export async function v1HotTopics() {
   return { schemaVersion: 1 as const, count: items.length, items };
 }
 
-export async function v1Story(storyId: number) {
+export async function v1Story(storyId: number, lang: SiteLang = "zh") {
   const now = new Date();
-  const content = await storyContent(storyId, now);
+  const content = await storyContent(storyId, now, lang);
   if (!content) return null;
+  if (lang === "en") {
+    const { s, reports, developments } = content;
+    const storyLocale = textLocaleOf(s.title, s.digest?.trim() ? s.digest : s.summary ?? null);
+    if (storyLocale !== "en") return null;
+    const views = reports.map((r) => ({ r, v: reportView(r, "en") })).filter(({ v }) => !!v.title);
+    if (views.length === 0) return null;
+    const visibleReports = views.map(({ r }) => r);
+    const latestAt = s.latest_at ?? visibleReports[0]!.at;
+    const neighbors = (await relatedStories(storyId, "en"))
+      .map((r) => ({
+        publicId: r.public_id,
+        title: r.title_en?.trim() && !hasChineseCopy(r.title_en) ? r.title_en.trim() : "",
+        relation: r.relation,
+        links: { aihot: storyUrl(r.public_id), api: storyApiUrl(r.public_id) },
+      }))
+      .filter((n) => !!n.title);
+    return {
+      schemaVersion: 1 as const,
+      story: {
+        publicId: s.public_id,
+        title: s.title,
+        status: storyStatusFor(latestAt, now.getTime()) === "settled" ? ("settled" as const) : ("active" as const),
+        sourceCount: new Set(visibleReports.map((r) => r.sourceId)).size,
+        reportCount: visibleReports.length,
+        firstReportAt: (s.first_report_at ?? visibleReports[visibleReports.length - 1]!.at).toISOString(),
+        latestAt: latestAt.toISOString(),
+        latest: s.latest ?? developments[0]?.title ?? s.title,
+        digest: s.digest,
+        digestUpdatedAt: s.digest_updated_at?.toISOString() ?? null,
+        links: { aihot: storyUrl(s.public_id) },
+        reports: views.slice(0, 50).map(({ r, v }) => ({
+          id: r.id,
+          title: v.title,
+          summary: v.summary ?? "",
+          source: { name: v.source.name, firstParty: r.firstParty },
+          publishedAt: r.at.toISOString(),
+          links: { aihot: itemUrl(r.id), original: r.url },
+        })),
+        storyline: neighbors.filter((n) => n.relation === "storyline"),
+        related: neighbors.filter((n) => n.relation === "related"),
+      },
+    };
+  }
   const { s, reports, developments } = content;
   const latestAt = s.latest_at ?? reports[0]!.at;
   const neighbors = (await relatedStories(storyId)).map((r) => ({ publicId: r.public_id, title: r.title, relation: r.relation, links: { aihot: storyUrl(r.public_id), api: storyApiUrl(r.public_id) } }));
@@ -459,8 +531,8 @@ export async function listStoryArchive(opts: { page?: number; pageSize?: number;
         const rawStatus = storyStatusFor(latest, nowMs);
         return {
           publicId: r.public_id,
-          title: en ? (r.title_en?.trim() || r.title) : r.title,
-          summary: en ? (r.summary_en?.trim() || r.summary) : r.summary,
+          title: en ? (r.title_en?.trim() && !hasChineseCopy(r.title_en) ? r.title_en.trim() : "") : r.title,
+          summary: en ? (r.summary_en?.trim() && !hasChineseCopy(r.summary_en) ? r.summary_en.trim() : null) : r.summary,
           latestAt: latest.toISOString(),
           firstReportAt: r.first_report_at ? (r.first_report_at instanceof Date ? r.first_report_at : new Date(r.first_report_at)).toISOString() : null,
           reportCount: Number(r.report_count ?? 0),

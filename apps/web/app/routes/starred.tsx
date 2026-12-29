@@ -6,7 +6,7 @@ import { Presence } from "../components/ui/Presence";
 import { pageMeta } from "../lib/seo";
 import { localeAppPath, localeFromPath, useLocale, type Locale } from "../lib/i18n";
 import { copy } from "../lib/i18n/pages/starred";
-import { MissingEnglishNotice } from "../components/ui/ChineseNotice";
+import { SNAPSHOT_CHINESE_TITLE_EN, isChineseSnapshot, snapshotText } from "../lib/local-display";
 import { exportBundle, importBundle, removeStar, useStarred, type ImportReport } from "../lib/local-state";
 import { fullDateTime, shortSourceName } from "../lib/format";
 import { publicPath } from "../lib/public-path";
@@ -56,7 +56,7 @@ export default function StarredPage() {
       for (let i = 0; i < ids.length; i += 100) {
         try {
           const res = await fetch(
-            publicPath(`/api/site/items/availability?ids=${encodeURIComponent(ids.slice(i, i + 100).join(","))}`),
+            publicPath(`/api/site/items/availability?ids=${encodeURIComponent(ids.slice(i, i + 100).join(","))}${locale === "en" ? "&lang=en" : ""}`),
             { signal: controller.signal },
           );
           if (!res.ok) continue;
@@ -110,8 +110,6 @@ export default function StarredPage() {
         </div>
       </header>
       <p className="rounded-tile border border-line bg-surface px-4 py-2.5 text-[12.5px] text-ink-3">{c.storageNotice}</p>
-      {/* 收藏是浏览器里的旧快照（标题与摘要都是收藏当时的中文数据），没有英文字段可读。 */}
-      <MissingEnglishNotice className="mt-1" message="Saved items keep the titles and summaries recorded when you saved them; they are shown in Chinese." />
       <Presence show={!!notice} enter="anim-notice-in" exit="anim-fade-out" duration={160}>
         <div
           role="status"
@@ -136,10 +134,14 @@ export default function StarredPage() {
           {starred.map((s) => {
             const status = availability[s.id];
             const unavailable = status === "unavailable";
+            const titleChinese = isChineseSnapshot(s.title, locale);
+            const title = snapshotText(s.title, locale, SNAPSHOT_CHINESE_TITLE_EN);
+            const sourceName = snapshotText(s.sourceName, locale, "");
+            const summary = snapshotText(s.summary, locale, "");
             return (
               <li key={s.id} className={`relative border-b border-line-soft py-4 lg:card lg:px-[18px] lg:py-[15px] ${unavailable ? "opacity-70" : "lg:card-hover"}`}>
                 <div className="flex items-center gap-2 text-[12.5px] text-ink-4">
-                  <span className="min-w-0 truncate text-ink-3">{shortSourceName(s.sourceName)}</span>
+                  {sourceName && <span className="min-w-0 truncate text-ink-3">{shortSourceName(sourceName)}</span>}
                   {s.publishedAt && <span className="num shrink-0">· {fullDateTime(s.publishedAt)}</span>}
                   <span className="ml-auto hidden shrink-0 sm:inline">
                     {c.savedAtPrefix}<span className="num">{fullDateTime(s.savedAt)}</span>
@@ -149,15 +151,15 @@ export default function StarredPage() {
                   </button>
                 </div>
                 <h2 className="mt-1.5 text-[16px] font-[650] leading-[1.55] text-ink">
-                  {unavailable ? (
-                    s.title
+                  {unavailable || titleChinese ? (
+                    title
                   ) : (
                     <Link to={localeAppPath(`/items/${s.id}`, locale)} className="transition-colors after:absolute after:inset-0 after:content-[''] hover:text-accent">
-                      {s.title}
+                      {title}
                     </Link>
                   )}
                 </h2>
-                {s.summary && <p className="mt-1.5 line-clamp-2 text-[14px] leading-[1.75] text-ink-3">{s.summary}</p>}
+                {summary && <p className="mt-1.5 line-clamp-2 text-[14px] leading-[1.75] text-ink-3">{summary}</p>}
                 {unavailable && <p className="mt-2 text-[12.5px] text-hot">{c.unavailableNote}</p>}
                 {status === "summary-only" && <p className="mt-2 text-[12.5px] text-amber-ink">{c.summaryOnlyNote}</p>}
               </li>

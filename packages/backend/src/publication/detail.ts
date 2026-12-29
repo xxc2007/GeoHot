@@ -72,12 +72,13 @@ function withOutline(html: string): { html: string; outline: OutlineEntry[] } { 
  * tags, so the withheld-tags page still shows where its item lives. `listTopics` is position-ordered
  * (and process-cached), so the filtered list keeps that order.
  */
-async function itemTopics(tags: string[]): Promise<Array<{ slug: string; name: string }>> {
+async function itemTopics(tags: string[], lang: SiteLang = "zh"): Promise<Array<{ slug: string; name: string }>> {
   if (tags.length === 0) return [];
   return (await listTopics())
     .filter((t) => topicMatchTags(t).some((tag) => tags.includes(tag)))
-    .slice(0, 6)
-    .map((t) => ({ slug: t.slug, name: t.name }));
+    .map((t) => ({ slug: t.slug, name: lang === "en" ? (t.name_en?.trim() ?? "") : t.name }))
+    .filter((t) => lang !== "en" || (!!t.name && !hasChineseCopy(t.name)))
+    .slice(0, 6);
 }
 
 /** The SQL twin of `rules.itemHasPage` widened one notch: public visibility, an editorial source,
@@ -162,7 +163,12 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
 
   const summary = toItemSummary(row, lang);
   if (row.channel === "x") summary.x = xView(row, false, true, lang);
-  const topics = await itemTopics(row.tags);
+  // strict 英文详情：既没有英文稿标题、也没有本身为英文的信源原题时，这一条在英文站不存在（404），
+  // 不把中文标题/摘要投影成英文页。中文页与 fallback 模式不受影响。
+  if (lang === "en" && englishTextMode() === "strict" && (!summary.title.trim() || hasChineseCopy(summary.title))) {
+    return { kind: "not_found", reason: "english_not_available" };
+  }
+  const topics = await itemTopics(row.tags, lang);
   // strict+parity 仍是「与中文同一批」：完整页看中文 workflow，不拿 english_ready 扩成员集；
   // strict+english 才用英文就绪门回答完整页。两种模式下缺英文的条目都可以打开英文回退页。
   const englishGrade = lang === "en" && englishTextMode() === "strict";
@@ -181,7 +187,7 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
   if (lang === "en" ? isLabelOnlyCopy(summary.title) || isLabelOnlyCopy(summary.summary) : isLabelOnlyCopy(row.title) || isLabelOnlyCopy(row.summary)) return { kind: "not_found" };
   if (!fullGrade) {
     const canLead = englishGrade
-      ? !!(summary.title?.trim() && summary.summary?.trim())
+      ? !!summary.title?.trim()
       : hasChineseCopy(row.title) && !!row.summary?.trim();
     if (!canLead) return { kind: "not_found" };
     const bodyDirty = row.body_quality_status === "defect";
@@ -211,7 +217,7 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
       ...(paperPdf ? { paperPdf } : {}),
       group: null,
       topics,
-      media: videoMedia(row.media),
+      media: safeMedia(row.media, englishGrade),
     };
     return { kind: "found", detail, row };
   }
@@ -293,7 +299,7 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
   const detail: ItemDetail = {
     ...summary,
     readingMode: "full",
-    author: row.author,
+    author: englishGrade && row.author && hasChineseCopy(row.author) ? null : row.author,
     language: row.language,
     body,
     outline,
@@ -303,9 +309,15 @@ async function buildItemDetail(id: string, now: Date, preparingMedia: boolean, l
     ...(paperPdf ? { paperPdf } : {}),
     group,
     topics,
-    media: videoMedia(row.media),
+    media: safeMedia(row.media, englishGrade),
   };
   return { kind: "found", detail, row };
+}
+
+/** 英文页不把中文的视频替代文字带进响应；中文页保持原样。 */
+function safeMedia(media: unknown, english: boolean) {
+  const list = videoMedia(media);
+  return english ? list.map((m) => (m.alt && hasChineseCopy(m.alt) ? { ...m, alt: null } : m)) : list;
 }
 
 /**
@@ -347,13 +359,19 @@ export async function exportMarkdown(id: string, lang: SiteLang = "zh"): Promise
   }
   const en = lang === "en";
   const englishFresh = en && row.english_source_revision === row.revision;
-  const title = englishFresh && row.title_en?.trim() ? row.title_en : row.title;
+  const title = en
+    ? (englishFresh && row.title_en?.trim() && !hasChineseCopy(row.title_en) ? row.title_en.trim()
+      : (row.original_title?.trim() && !hasChineseCopy(row.original_title) ? row.original_title.trim() : ""))
+    : row.title;
+  if (en && !title) return null;
   const sourceName = sourceNameFor(lang, row.source_name, row.source_name_en, row.url);
-  const summary = englishFresh && row.summary_en?.trim() ? row.summary_en : row.summary;
-  const reason = en ? (row.selected && englishFresh ? row.reason_en : null) : (row.selected ? row.reason : null);
+  const summary = en
+    ? (englishFresh && row.summary_en?.trim() && !hasChineseCopy(row.summary_en) ? row.summary_en.trim() : null)
+    : row.summary;
+  const reason = en ? (row.selected && englishFresh && row.reason_en?.trim() && !hasChineseCopy(row.reason_en) ? row.reason_en.trim() : null) : (row.selected ? row.reason : null);
   const lines: string[] = [];
   lines.push(`# ${title}`, "");
-  if (row.original_title) lines.push(`> ${en ? "Original title" : "原标题"}：${row.original_title}`, "");
+  if (row.original_title && (!en || !hasChineseCopy(row.original_title))) lines.push(`> ${en ? "Original title" : "原标题"}：${row.original_title}`, "");
   lines.push(`- ${en ? "Source" : "来源"}：${sourceName}`);
   lines.push(`- ${en ? "Published" : "发布时间"}：${(row.published_at ?? row.discovered_at).toISOString()}`);
   lines.push(`- ${SITE.name}：${itemUrl(row.id)}`);
@@ -361,19 +379,22 @@ export async function exportMarkdown(id: string, lang: SiteLang = "zh"): Promise
   if (summary) lines.push(en ? "## Summary" : "## 摘要", "", summary, "");
   if (reason) lines.push(en ? "## Why it matters" : "## 推荐理由", "", reason, "");
   if (row.channel === "x" && row.x_post?.text) {
-    lines.push(en ? "## Post" : "## 正文", "", String(row.x_post.text), "");
+    const postText = String(row.x_post.text);
+    if (!en || !hasChineseCopy(postText)) {
+      lines.push(en ? "## Post" : "## 正文", "", postText, "");
+    }
     if (!en && row.zh_text) lines.push("## 中文译文", "", row.zh_text, "");
     const q = row.x_post.quoted as { handle?: string; text?: string; url?: string } | null | undefined;
-    if (q?.text) lines.push(`## ${en ? "Quoted" : "引用"} @${q.handle ?? ""}`, "", ...String(q.text).split("\n").map((l) => `> ${l}`), "", ...(q.url ? [q.url, ""] : []));
-    // 引用译文也要出现在导出里：/en 读 quote_translations_en，只有 fallback 模式才回退中文；中文页照旧只读中文译文。
+    const quotedText = q?.text ? String(q.text) : "";
+    // 英文导出绝不把中文引文写进去：原引文为中文时只保留英文译文。
+    if (q?.text && (!en || !hasChineseCopy(quotedText))) lines.push(`## ${en ? "Quoted" : "引用"} @${q.handle ?? ""}`, "", ...quotedText.split("\n").map((l) => `> ${l}`), "", ...(q.url ? [q.url, ""] : []));
+    // 引用译文：/en 只读 quote_translations_en（非中文）；中文页照旧只读中文译文。
     const quotedTranslation = en
-      ? (row.quoted_en?.trim() ? row.quoted_en : (englishTextMode() === "fallback" ? row.quoted_zh : null))
+      ? (row.quoted_en?.trim() && !hasChineseCopy(row.quoted_en) ? row.quoted_en : null)
       : row.quoted_zh;
-    // 中文译文在 fallback 模式下也会进英文导出，但标题必须说清楚它是中文，不能只写 “Quoted translation”。
-    const quotedTranslationIsZh = en && !row.quoted_en?.trim();
     if (!en && q?.text && row.quoted_zh) lines.push("### 引用中文译文", "", ...row.quoted_zh.split("\n").map((l) => `> ${l}`), "");
-    else if (en && q?.text && quotedTranslation && quotedTranslation.trim() !== String(q.text).trim()) {
-      lines.push(`### ${quotedTranslationIsZh ? "Quoted translation (Chinese)" : "Quoted translation"}`, "", ...quotedTranslation.split("\n").map((l) => `> ${l}`), "");
+    else if (en && q?.text && quotedTranslation && quotedTranslation.trim() !== quotedText.trim()) {
+      lines.push("### Quoted translation", "", ...quotedTranslation.split("\n").map((l) => `> ${l}`), "");
     }
   } else if (row.body_mode === "full" && (row.body_html || row.body_text)) {
     // The same question the page asks (`loadRow`'s reading projection above), spelled once
@@ -398,10 +419,11 @@ export async function exportMarkdown(id: string, lang: SiteLang = "zh"): Promise
 /** Site reading projection: default text remains SSR, a second language has its own readable URL. */
 export function siteItemDetail(detail: ItemDetail, original = false, lang: SiteLang = "zh"): SiteItemDetail {
   if (lang === "en") {
+    const strict = englishTextMode() === "strict";
     const englishOriginal = detail.language === "en" || (!!detail.body?.original && !hasChineseCopy(detail.body.original));
     // strict：英文正文没写好时不拿中文正文冒充英文全文，退成「英文标题/摘要 + 原文链接」的
     // summary-licence 页（有英文 title/summary，读者仍有可读内容）。fallback 模式保持中文回退。
-    if (englishTextMode() === "strict" && detail.body && !detail.body.en && !englishOriginal) {
+    if (strict && detail.body && !detail.body.en && !englishOriginal) {
       const { text: _text, translation: _translation, ...x } = detail.x ?? {} as NonNullable<ItemDetail["x"]>;
       return {
         ...detail,
@@ -415,16 +437,22 @@ export function siteItemDetail(detail: ItemDetail, original = false, lang: SiteL
         markdownAvailable: false,
       };
     }
-    // /en：英文译文优先；源文本身是英文时 `body.original` 就是英文；两者都没有才回退中文。
-    const bodyLanguage: SiteItemDetail["bodyLanguage"] = original && detail.body?.original
-      ? "original"
-      : detail.body?.en
-        ? "en"
-        : englishOriginal && detail.body?.original
-          ? "original"
-          : detail.body?.zh
-            ? "zh"
-            : "original";
+    // /en：strict 只给英文译文或本身就是英文的原文，绝不挑中文正文；fallback 保留旧的回退顺序。
+    const bodyLanguage: SiteItemDetail["bodyLanguage"] = strict
+      ? (original && detail.body?.original && englishOriginal
+        ? "original"
+        : detail.body?.en
+          ? "en"
+          : "original")
+      : (original && detail.body?.original
+        ? "original"
+        : detail.body?.en
+          ? "en"
+          : englishOriginal && detail.body?.original
+            ? "original"
+            : detail.body?.zh
+              ? "zh"
+              : "original");
     const selectedHtml = bodyLanguage === "en" ? detail.body?.en : bodyLanguage === "zh" ? detail.body?.zh : detail.body?.original;
     const { text: _text, translation: _translation, ...x } = detail.x ?? {} as NonNullable<ItemDetail["x"]>;
     const textLocale = bodyLanguage === "zh" && detail.textLocale === "en" ? "mixed" : detail.textLocale;
