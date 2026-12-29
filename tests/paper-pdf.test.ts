@@ -344,6 +344,16 @@ test("probePdfUrl: rejects HTML / empty bodies, accepts %PDF- only with PDF cont
   assert.equal(rl.transient, true);
 });
 
+test("parseLandingMeta decodes HTML entities once (never double-unescapes a URL)", () => {
+  const meta = parseLandingMeta(
+    `<meta name="citation_pdf_url" content="https://x.example/dl?a=1&amp;b=2"><meta name="citation_pdf_url" content="https://x.example/&amp;#x2f;not-a-slash">`,
+    "https://x.example/",
+  );
+  assert.equal(meta.pdfUrls[0], "https://x.example/dl?a=1&b=2");
+  assert.ok(meta.pdfUrls[1]!.includes("&#x2f;"), "the literal entity text is kept as data, not decoded twice");
+  assert.ok(!meta.pdfUrls[1]!.endsWith("/not-a-slash"));
+});
+
 test("titlesMatch requires a real title match", () => {
   assert.equal(titlesMatch("Spatial patterns of soil organic carbon", "Spatial patterns of soil organic carbon along the Loess Plateau"), true);
   assert.equal(titlesMatch("Spatial patterns of soil organic carbon", "A completely different paper about rivers"), false);

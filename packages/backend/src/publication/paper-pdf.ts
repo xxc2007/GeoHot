@@ -85,6 +85,13 @@ const DOI_SHAPE = /^10\.\d{4,9}\/\S+$/;
 const ARXIV_NEW = /^\d{4}\.\d{4,5}$/;
 const ARXIV_OLD = /^[a-z-]+(?:\.[A-Z]{2})?\/\d{7}$/;
 
+/** Host membership with a dot boundary: "evilwiley.com" never matches "wiley.com". */
+function hostMatches(host: string, domain: string): boolean {
+  const h = host.toLowerCase();
+  const d = domain.toLowerCase();
+  return h === d || h.endsWith("." + d);
+}
+
 export function defaultPaperPdfEmail(): string | null {
   const configured = process.env.PAPER_PDF_EMAIL?.trim();
   if (configured) return configured;
@@ -145,7 +152,7 @@ function copernicusIdentity(host: string, path: string, rawUrl: string): PaperId
     const pdfHint = /\.pdf$/i.test(path) ? rawUrl : `https://egusphere.copernicus.org/preprints/${m[1]}/${m[2]!.toLowerCase()}/${m[2]!.toLowerCase()}.pdf`;
     return doiIdentity(doi, { pdfHint });
   }
-  if (!host.endsWith(".copernicus.org")) return null;
+  if (!hostMatches(host, "copernicus.org")) return null;
   const journal = host.slice(0, -".copernicus.org".length);
   const article = path.match(/^\/articles\/(\d+)\/(\d+)\/(\d{4})(?:\/(?:[^/]*-)?(?:(\d+)\/)?)?/i);
   const file = path.match(/^\/articles\/(\d+)\/(\d+)\/(\d{4})\/([a-z-]+)-\d+-\d+-\d{4}\.pdf$/i);
@@ -178,7 +185,7 @@ export function parsePaperIdentity(rawUrl: string): PaperIdentity | null {
   const path = u.pathname;
 
   // arXiv: /abs/<id> or /pdf/<id>(.pdf)
-  if (host === "arxiv.org" || host === "export.arxiv.org" || host.endsWith(".arxiv.org")) {
+  if (hostMatches(host, "arxiv.org")) {
     const m = path.match(/^\/(?:abs|pdf)\/(.+)$/i);
     if (m) {
       const id = normalizeArxivId(m[1]!);
@@ -196,7 +203,7 @@ export function parsePaperIdentity(rawUrl: string): PaperIdentity | null {
   }
 
   // bioRxiv / medRxiv: DOI lives in the path (10.1101/...)
-  if (host === "biorxiv.org" || host.endsWith(".biorxiv.org") || host === "medrxiv.org" || host.endsWith(".medrxiv.org")) {
+  if (hostMatches(host, "biorxiv.org") || hostMatches(host, "medrxiv.org")) {
     const m = path.match(/^\/content\/(10\.1101\/[^/?#]+)/i);
     if (!m) return null;
     const doi = normalizeDoi(m[1]!.replace(/\.(?:full|abstract|pdf)$/i, "").replace(/v\d+$/i, ""));
@@ -214,7 +221,7 @@ export function parsePaperIdentity(rawUrl: string): PaperIdentity | null {
   if (copernicus) return copernicus;
 
   // Frontiers: /articles/10.3389/... or /journals/<slug>/articles/10.3389/.../full
-  if (host === "frontiersin.org" || host.endsWith(".frontiersin.org")) {
+  if (hostMatches(host, "frontiersin.org")) {
     const m = path.match(/^(\/journals\/[^/]+)?\/articles\/(10\.3389\/[^/?#]+)/i);
     if (!m) return null;
     const doi = normalizeDoi(m[2]);
@@ -227,14 +234,14 @@ export function parsePaperIdentity(rawUrl: string): PaperIdentity | null {
   }
 
   // Nature portfolio: research articles are sXXXXX-YYY-ZZZZZ-W; news (d41586-...) is not a paper
-  if (host === "nature.com" || host.endsWith(".nature.com")) {
+  if (hostMatches(host, "nature.com")) {
     const m = path.match(/^\/articles\/(s\d{5}-\d{3}-\d{5}-[A-Za-z0-9]+)/);
     if (m) return doiIdentity(`10.1038/${m[1]}`);
     return null;
   }
 
   // Wiley Online Library (AGU, ESA, RMetS, RGS-IBG, etc. all live on subdomains)
-  if (host.endsWith("onlinelibrary.wiley.com")) {
+  if (hostMatches(host, "onlinelibrary.wiley.com")) {
     const m = path.match(/^\/doi\/(?:(?:full|abs|pdf|pdfdirect|epdf|epub|reader)\/)?(10\.\d{4,9}\/.+)$/i);
     return doiIdentity(normalizeDoi(m?.[1]));
   }
@@ -262,14 +269,14 @@ export function parsePaperIdentity(rawUrl: string): PaperIdentity | null {
   }
 
   // ScienceDirect: PII only; a DOI is found later through Crossref by title
-  if (host === "sciencedirect.com" || host.endsWith(".sciencedirect.com")) {
+  if (hostMatches(host, "sciencedirect.com")) {
     const m = path.match(/\/science\/article\/(?:abs\/)?pii\/([A-Za-z0-9]+)/i);
     if (m) return identity("pii", { pii: m[1]!.toUpperCase() });
     return null;
   }
 
   // Pensoft / ARPHA journals (BDJ, Nature Conservation, One Ecosystem, JBGS...): landing page has citation_pdf_url
-  if ((host === "pensoft.net" || host.endsWith(".pensoft.net") || host.endsWith(".arphahub.com")) && /^\/article\/\d+\/?$/.test(path)) {
+  if ((hostMatches(host, "pensoft.net") || hostMatches(host, "arphahub.com")) && /^\/article\/\d+\/?$/.test(path)) {
     return identity("landing", { landingUrl: rawUrl });
   }
 
@@ -291,7 +298,7 @@ export function parsePaperIdentity(rawUrl: string): PaperIdentity | null {
 
   // Chinese journals hosted on their own sites: /CN/10.xxxx/yyyy
   const cn = path.match(/\/CN\/(10\.\d{4,9}\/.+)$/i);
-  if (cn && (host.endsWith(".cn") || host.endsWith(".edu.cn"))) {
+  if (cn && (hostMatches(host, "cn") || hostMatches(host, "edu.cn"))) {
     const doi = normalizeDoi(cn[1]);
     if (doi) return doiIdentity(doi, { landingUrl: rawUrl });
   }
@@ -300,14 +307,16 @@ export function parsePaperIdentity(rawUrl: string): PaperIdentity | null {
 }
 
 function decodeHtmlAttr(value: string): string {
+  // Numeric references first, named references last: an input of "&amp;#x2f;" (a literal "&#x2f;"
+  // in HTML) must stay "&#x2f;" and never be decoded twice into "/".
   return value
-    .replace(/&amp;/gi, "&")
+    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n: string) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
-    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_m, n: string) => String.fromCodePoint(parseInt(n, 16)));
+    .replace(/&amp;/gi, "&");
 }
 
 export function parseLandingMeta(html: string, baseUrl: string): { pdfUrls: string[]; doi: string | null } {
@@ -369,9 +378,9 @@ function dedupeCandidates(list: PdfCandidate[]): PdfCandidate[] {
 function sourceForLanding(url: string): PaperPdfSource {
   try {
     const host = new URL(url).hostname.toLowerCase();
-    if (host.endsWith("pensoft.net") || host.endsWith("arphahub.com")) return "pensoft";
-    if (host.endsWith("eartharxiv.org")) return "eartharxiv";
-    if (host.endsWith("hal.science") || host.endsWith("archives-ouvertes.fr")) return "hal";
+    if (hostMatches(host, "pensoft.net") || hostMatches(host, "arphahub.com")) return "pensoft";
+    if (hostMatches(host, "eartharxiv.org")) return "eartharxiv";
+    if (hostMatches(host, "hal.science") || hostMatches(host, "archives-ouvertes.fr")) return "hal";
   } catch {
     /* fall through */
   }
@@ -389,9 +398,9 @@ function sourceForPdfHint(id: PaperIdentity): PaperPdfSource {
   if (id.pdfHint) {
     try {
       const host = new URL(id.pdfHint).hostname.toLowerCase();
-      if (host.endsWith("frontiersin.org")) return "frontiers";
-      if (host.endsWith("copernicus.org")) return "copernicus";
-      if (host.endsWith("plos.org")) return "plos";
+      if (hostMatches(host, "frontiersin.org")) return "frontiers";
+      if (hostMatches(host, "copernicus.org")) return "copernicus";
+      if (hostMatches(host, "plos.org")) return "plos";
     } catch {
       /* fall through */
     }
