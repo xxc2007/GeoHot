@@ -1,6 +1,29 @@
 {
-  "latestVersion": "2026-12-29T12:40",
+  "latestVersion": "2026-12-29T17:05",
   "releases": [
+    {
+      "date": "2026-12-29",
+      "time": "17:05",
+      "major": false,
+      "kind": "修复",
+      "title": "侧栏账号显示昵称",
+      "body": [
+        "已登录读者修改昵称后，侧栏左下角账号入口即时显示新昵称，无需刷新；没有昵称时回退显示账号邮箱。",
+        "入口与「我的空间」读取同一份昵称，改昵称两处同步更新。"
+      ],
+      "en": {
+        "title": "Sidebar account entry shows your nickname",
+        "body": [
+          "After a signed-in reader changes their nickname, the sidebar account entry at the bottom left updates immediately without a reload; without a nickname it falls back to the account email.",
+          "The entry and My Space read the same nickname, so a rename updates both."
+        ]
+      },
+      "tags": [
+        "account",
+        "web",
+        "profile"
+      ]
+    },
     {
       "date": "2026-12-29",
       "time": "12:40",
