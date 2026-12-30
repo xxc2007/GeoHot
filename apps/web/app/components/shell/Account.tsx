@@ -18,11 +18,12 @@ import {
 } from "../../lib/account.ts";
 import { localeAppPath, useLocale } from "../../lib/i18n.ts";
 import { copy as copySet, type AccountCopy } from "../../lib/i18n/account.ts";
-import { accountEntryText } from "../../lib/account-entry.ts";
-import { useNickname } from "../../lib/local-state.ts";
+import { accountEntryAvatar, accountEntryText } from "../../lib/account-entry.ts";
+import { useAvatar, useNickname } from "../../lib/local-state.ts";
 import { focusWhenReady, returnFocus } from "../../lib/focus-when-ready.ts";
 import { Presence } from "../ui/Presence.tsx";
 import { buttonClass } from "../ui/Controls.tsx";
+import { ReaderAvatar } from "../ui/ReaderAvatar.tsx";
 import { IconClose, IconUsers } from "../icons.tsx";
 
 const INPUT_CLASS =
@@ -69,15 +70,17 @@ function clock(ms: number, locale: "zh" | "en"): string {
   }
 }
 
-/** Sidebar button: "Sign in / sync" when anonymous, the reader's nickname (falling back to the account
- *  email) with a status dot when signed in. Reads useNickname() — the same store as the My Space title —
- *  so renaming there re-renders this entry immediately without a reload. */
+/** Sidebar button: "Sign in / sync" when anonymous; when signed in, the reader's avatar and nickname
+ *  (falling back to the account email) with a status dot. Avatar and nickname both read the same
+ *  local-state stores as My Space, so edits there re-render this entry immediately without a reload. */
 export function AccountSidebarButton() {
   const view = useAccount();
   const nickname = useNickname();
+  const avatar = useAvatar();
   const locale = useLocale();
   const c = copySet[locale];
   const { label, title } = accountEntryText(view, nickname, c);
+  const avatarValue = accountEntryAvatar(view, avatar);
   const dot = view.pending || view.status === "offline" || view.status === "error" ? "bg-amber" : view.status === "syncing" ? "bg-accent" : "bg-ok";
   return (
     <button
@@ -85,9 +88,15 @@ export function AccountSidebarButton() {
       onClick={openAccountPanel}
       title={title}
       aria-label={title}
-      className="flex h-9 w-full items-center gap-2 rounded-control border border-line-soft px-2.5 text-left text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-bg-sunk hover:text-ink"
+      className="flex h-10 w-full items-center gap-2 rounded-control border border-line-soft px-2 text-left text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-bg-sunk hover:text-ink"
     >
-      <IconUsers size={15} className="shrink-0 text-ink-3" />
+      {avatarValue ? (
+        <ReaderAvatar value={avatarValue} name="" className="size-6 ring-1 ring-line" />
+      ) : (
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-bg-sunk text-ink-3 ring-1 ring-line-soft" aria-hidden="true">
+          <IconUsers size={14} />
+        </span>
+      )}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {view.signedIn && <span className={`size-1.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />}
     </button>

@@ -17,3 +17,8 @@ export function accountEntryText(
   const name = nickname?.trim() || view.email || copy.entryAccount;
   return { label: name, title: `${copy.entryAccount}：${name}` };
 }
+
+/** 已登录显示读者头像（与「我的空间」同源，改头像即时同步）；未登录继续用登录图标。 */
+export function accountEntryAvatar(view: Pick<AccountView, "signedIn">, avatar: string): string | null {
+  return view.signedIn ? avatar : null;
+}
