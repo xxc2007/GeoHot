@@ -141,11 +141,11 @@ EXTRACTORS: dict[str, list[tuple[str, str]]] = {
     "glm53flash": [(r"<td>GLM-5\.3-Flash</td><td[^>]*>1M</td><td[^>]*>([\d.]+)</td><td[^>]*>([\d.]+)</td><td>[^<]*</td><td[^>]*>([\d.]+)", "in_out_cached")],
     # z.ai 国际表格行：GLM-5.3-Flash | $0.15 | $0.03 | Limited-time Free | $0.50。
     "glm53flash-intl": [(r"<td[^>]*>GLM-5\.3-Flash</td><td[^>]*>\$([\d.]+)</td><td[^>]*>\$([\d.]+)</td><td[^>]*>[^<]*</td><td[^>]*>\$([\d.]+)", "in_cached_out")],
-    # agnes 国际表格行：Input tokens | $0.05 …。
+    # agnes 国际表格行：锚定 agnes-3.0-flash 那一行，避免页面新增其他模型（如 agnes-2.5-pro）时抓到前面的行。
     "agnes": [
-        (r"Input tokens</td><td><code>\$([\d.]+)", "in"),
-        (r"Cached input</td><td><code>\$([\d.]+)", "cached"),
-        (r"Output tokens</td><td><code>\$([\d.]+)", "out"),
+        (r"<code>agnes-3\.0-flash</code></td><td>Cached input</td><td><code>\$([\d.]+)", "cached"),
+        (r"<code>agnes-3\.0-flash</code>.*?<td>Input tokens</td><td><code>\$([\d.]+)", "in"),
+        (r"<code>agnes-3\.0-flash</code>.*?<td>Output tokens</td><td><code>\$([\d.]+)", "out"),
     ],
     # agnes-cn 正文卡片："输入缓存命中：¥0.035 / 百万 Token；输入：¥0.35 …；输出：¥1.00 …"。
     "agnes-cn": [
