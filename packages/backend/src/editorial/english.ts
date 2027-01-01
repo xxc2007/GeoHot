@@ -218,6 +218,249 @@ function englishLineUsable(text: string, min: number, max: number): string | nul
   return null;
 }
 
+// ── Deterministic weekly/monthly answer repair ─────────────────────────────────────────────────
+/**
+ * 2027-01-01 生产实测：default 路由对周报/月报只差几个字符就越线——headline 常见 61–75 字符
+ * （上限 60）、theme summary 815–930 字符（上限 800），答复本身的事实与措辞都能用。
+ * 校验阈值不放宽：解析之后、校验之前做一次确定性收敛，只在空白、句界、词界上截短，
+ * 不改数字、不补写事实；截断后补齐引号/括号并收在句末标点上。
+ */
+export const PERIOD_HEADLINE_MAX = 60;
+export const PERIOD_OVERVIEW_MIN = 200;
+export const PERIOD_OVERVIEW_MAX = 2400;
+export const PERIOD_HEADING_MAX = 60;
+export const PERIOD_THEME_SUMMARY_MAX = 800;
+
+export interface EnglishPeriodAnswer {
+  headline: string;
+  overview: string;
+  themes: Array<{ heading: string; summary: string }>;
+}
+
+const PERIOD_HEADLINE_LABELS = new Set(["headline", "title"]);
+const PERIOD_OVERVIEW_LABELS = new Set(["overview", "summary"]);
+const PERIOD_HEADING_LABELS = new Set(["heading", "title", "theme"]);
+const PERIOD_SUMMARY_LABELS = new Set(["summary", "overview"]);
+const PERIOD_STOPWORDS = new Set([
+  "a", "an", "the", "and", "or", "but", "nor", "of", "to", "in", "on", "for", "with", "at", "by",
+  "from", "as", "into", "onto", "over", "under", "between", "after", "before", "than", "that",
+  "which", "who", "whom", "whose", "while", "when", "where", "if", "because", "although", "though",
+  "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "will", "would", "can",
+  "could", "may", "might", "should", "its", "their", "his", "her", "our", "your", "this", "these", "those",
+]);
+const PERIOD_TOKEN = /https?:\/\/[^\s]+|\d[\d,]*(?:\.\d+)?%?|[A-Za-zÀ-ÖØ-öø-ſĀ-ž0-9_]+(?:['’-][A-Za-zÀ-ÖØ-öø-ſĀ-ž0-9]+)*/g;
+
+function normalizePeriodText(raw: string): string {
+  return raw.replace(/^[\uFEFF\u200B-\u200D\u2060]+|[\uFEFF\u200B-\u200D\u2060]+$/g, "").replace(/\s+/g, " ").trim();
+}
+
+function stripPeriodFieldLabels(text: string, allowed: ReadonlySet<string>): string {
+  let t = text;
+  for (let i = 0; i < 3; i++) {
+    const lead = /^(?:[-*•]\s*)?(?:\*\*)?([A-Za-z]+)(?:\*\*)?\s*[:：](?:\*\*)?\s*/.exec(t);
+    if (!lead || !allowed.has(lead[1]!.toLowerCase())) break;
+    t = t.slice(lead[0].length).trim();
+  }
+  return t;
+}
+
+/** Trim separators, dangling openers and trailing connectors so a cut phrase does not look unfinished. */
+function trimPeriodTail(text: string): string {
+  let t = text.trim();
+  for (let i = 0; i < 6; i++) {
+    const before = t;
+    t = t.replace(/[\s,;:，、；：\-–—/]+$/u, "");
+    while (/[(\[{“]$/.test(t)) t = t.slice(0, -1).trimEnd();
+    if (t.endsWith('"')) {
+      let quotes = 0;
+      for (const ch of t) if (ch === '"') quotes++;
+      if (quotes % 2 === 1) t = t.slice(0, -1).trimEnd();
+    }
+    const space = t.lastIndexOf(" ");
+    if (space > 0) {
+      const last = t.slice(space + 1).replace(/[.!?…"'”’)\]]+$/u, "").toLowerCase();
+      if (PERIOD_STOPWORDS.has(last)) t = t.slice(0, space).trimEnd();
+    }
+    if (t === before) break;
+  }
+  return t.trim();
+}
+
+function periodWordCut(text: string, max: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= max) return "";
+  for (let i = Math.min(max, chars.length - 1); i > 0; i--) {
+    if (/\s/.test(chars[i]!)) return chars.slice(0, i).join("").trimEnd();
+  }
+  return "";
+}
+
+function periodClauseCut(text: string, max: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= max) return "";
+  let best = -1;
+  const limit = Math.min(max - 1, chars.length - 2);
+  for (let i = 1; i <= limit; i++) {
+    const prev = chars[i - 1]!;
+    const ch = chars[i]!;
+    const next = chars[i + 1]!;
+    if (",;:，、；：".includes(ch) && /\s/.test(next)) best = i;
+    else if ((ch === "-" || ch === "–" || ch === "—") && prev === " " && next === " ") best = i - 1;
+  }
+  if (best <= 0) return "";
+  const out = chars.slice(0, best).join("").trim();
+  return Array.from(out).length >= Math.max(20, Math.floor(max * 0.5)) ? out : "";
+}
+
+/** Back off from a cut that would land inside a word, number or URL token. */
+function periodSafeCut(text: string, max: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  let cut = max;
+  const map = new Array<number>(text.length + 1).fill(0);
+  let cp = 0;
+  for (let i = 0; i < text.length; ) {
+    map[i] = cp;
+    const step = (text.codePointAt(i)! > 0xffff) ? 2 : 1;
+    if (step === 2) map[i + 1] = cp;
+    i += step;
+    cp++;
+  }
+  map[text.length] = cp;
+  for (const match of text.matchAll(PERIOD_TOKEN)) {
+    const start = match.index ?? 0;
+    const startCp = map[start] ?? 0;
+    const endCp = map[start + match[0].length] ?? chars.length;
+    if (startCp < cut && cut < endCp) {
+      cut = startCp;
+      break;
+    }
+  }
+  if (cut <= 0) cut = max;
+  return chars.slice(0, cut).join("");
+}
+
+/** Last sentence boundary at or before max, not shorter than min. A decimal/URL dot is not a boundary. */
+function periodSentenceCut(text: string, max: number, min: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= max) return "";
+  const limit = Math.min(max, chars.length);
+  let best = -1;
+  for (let i = 0; i < limit; i++) {
+    const ch = chars[i]!;
+    if (ch !== "." && ch !== "!" && ch !== "?" && ch !== "…") continue;
+    let j = i + 1;
+    while (j < chars.length && /["'”’)\]]/.test(chars[j]!)) j++;
+    if (j > max) continue;
+    if (j < chars.length && !/\s/.test(chars[j]!)) continue;
+    if (ch === "." && i > 0) {
+      const word = chars.slice(Math.max(0, i - 10), i).join("").match(/([A-Za-z.]+)$/)?.[1] ?? "";
+      if (/^(?:mr|mrs|ms|dr|prof|st|sr|jr|vs|etc|no|fig|vol|inc|ltd|co|u\.s|u\.k|e\.g|i\.e)$/i.test(word)) continue;
+    }
+    if (j >= min) best = j;
+  }
+  return best > 0 ? chars.slice(0, best).join("") : "";
+}
+
+function periodUnmatchedClosers(text: string): string {
+  const stack: string[] = [];
+  for (const ch of text) {
+    if (ch === '"') {
+      if (stack[stack.length - 1] === '"') stack.pop();
+      else stack.push('"');
+    } else if (ch === "(") stack.push(")");
+    else if (ch === "[") stack.push("]");
+    else if (ch === "{") stack.push("}");
+    else if (ch === "“") stack.push("”");
+    else if (ch === ")" || ch === "]" || ch === "}" || ch === "”") {
+      const idx = stack.lastIndexOf(ch);
+      if (idx >= 0) stack.splice(idx, 1);
+    }
+  }
+  return stack.reverse().join("");
+}
+
+function periodShortenTo(text: string, limit: number): string {
+  if (limit <= 0) return "";
+  const trimmed = trimPeriodTail(text);
+  if (Array.from(trimmed).length <= limit) return trimmed;
+  const byWord = periodWordCut(trimmed, limit);
+  if (byWord) {
+    const clean = trimPeriodTail(byWord);
+    if (clean) return clean;
+  }
+  const hard = periodSafeCut(trimmed, limit);
+  const cleanHard = trimPeriodTail(hard);
+  return cleanHard || Array.from(trimmed).slice(0, limit).join("");
+}
+
+/** Fit closers and (for prose) a sentence terminator inside max by trimming further at word/token boundaries. */
+function fitPeriodEnding(base: string, max: number, requireSentence: boolean): string {
+  let out = trimPeriodTail(base);
+  for (let i = 0; i < 5; i++) {
+    if (!out) return "";
+    const closers = periodUnmatchedClosers(out);
+    const needsPeriod = requireSentence && !endsEnglishSentence(out + closers);
+    const tail = (needsPeriod ? "." : "") + closers;
+    if (cpLen(out) + cpLen(tail) <= max) return out + tail;
+    const shortened = periodShortenTo(out, max - cpLen(tail));
+    if (!shortened || shortened === out) return Array.from(out + tail).slice(0, max).join("");
+    out = shortened;
+  }
+  return Array.from(trimPeriodTail(out)).slice(0, max).join("");
+}
+
+function normalizePeriodLine(raw: string, max: number, labels: ReadonlySet<string>): string {
+  const text = stripPeriodFieldLabels(normalizePeriodText(raw), labels);
+  if (!text) return "";
+  let out: string;
+  if (cpLen(text) <= max) {
+    out = trimPeriodTail(text) || text;
+  } else {
+    // A trailing sentence period does not belong in a headline: dropping it can fit the same words under max.
+    const noEndPunct = text.replace(/[\s.!?…]+$/u, "");
+    const clause = periodClauseCut(text, max);
+    const base = cpLen(noEndPunct) > 0 && cpLen(noEndPunct) <= max
+      ? noEndPunct
+      : clause || periodWordCut(text, max) || periodSafeCut(text, max);
+    out = trimPeriodTail(base) || periodSafeCut(text, max);
+  }
+  out = fitPeriodEnding(out, max, false);
+  return trimPeriodTail(out);
+}
+
+function normalizePeriodProse(raw: string, max: number, min: number, labels: ReadonlySet<string>): string {
+  const text = stripPeriodFieldLabels(normalizePeriodText(raw), labels);
+  if (!text) return "";
+  if (cpLen(text) <= max) return endsEnglishSentence(text) ? text : fitPeriodEnding(text, max, true);
+  const sentence = periodSentenceCut(text, max, Math.min(min, max));
+  let base = sentence;
+  if (!base) {
+    const byWord = periodWordCut(text, max);
+    const clean = trimPeriodTail(byWord);
+    if (clean && cpLen(clean) >= Math.min(min, max)) base = byWord;
+    else {
+      const hard = periodSafeCut(text, max);
+      base = trimPeriodTail(hard) || hard;
+    }
+  }
+  let out = trimPeriodTail(base);
+  if (!out) out = periodSafeCut(text, max);
+  return fitPeriodEnding(out, max, true);
+}
+
+/** Repair one parsed weekly/monthly answer: labels, whitespace, lengths, quotes and sentence endings. */
+export function normalizeEnglishPeriodAnswer(answer: EnglishPeriodAnswer): EnglishPeriodAnswer {
+  return {
+    headline: normalizePeriodLine(answer.headline, PERIOD_HEADLINE_MAX, PERIOD_HEADLINE_LABELS),
+    overview: normalizePeriodProse(answer.overview, PERIOD_OVERVIEW_MAX, PERIOD_OVERVIEW_MIN, PERIOD_OVERVIEW_LABELS),
+    themes: answer.themes.map((theme) => ({
+      heading: normalizePeriodLine(theme.heading, PERIOD_HEADING_MAX, PERIOD_HEADING_LABELS),
+      summary: normalizePeriodProse(theme.summary, PERIOD_THEME_SUMMARY_MAX, 1, PERIOD_SUMMARY_LABELS),
+    })),
+  };
+}
+
 /**
  * 一块译文里允许留下的汉字原字：默认零容忍。只有已经成篇的正文段落（≥40 个英文词）才容得下至多两个
  * 原字，给确无通行罗马化的专名；短块（标题、表头、图注、单元格）一个都不许——那里最容易让一整句
@@ -329,16 +572,16 @@ function dailyUsable(data: z.infer<typeof DailySchema>, sectionCount: number): s
   return null;
 }
 
-function periodUsable(data: z.infer<typeof PeriodSchema>, themeCount: number): string | null {
-  const headline = englishLineUsable(data.headline, 1, 60);
+export function periodUsable(data: z.infer<typeof PeriodSchema>, themeCount: number): string | null {
+  const headline = englishLineUsable(data.headline, 1, PERIOD_HEADLINE_MAX);
   if (headline) return `headline: ${headline}`;
-  const overview = englishProseUsable(data.overview, 200, 2400);
+  const overview = englishProseUsable(data.overview, PERIOD_OVERVIEW_MIN, PERIOD_OVERVIEW_MAX);
   if (overview) return `overview: ${overview}`;
   if (data.themes.length !== themeCount) return `themes: ${data.themes.length} of ${themeCount}`;
   for (const theme of data.themes) {
-    const heading = englishLineUsable(theme.heading, 1, 60);
+    const heading = englishLineUsable(theme.heading, 1, PERIOD_HEADING_MAX);
     if (heading) return `theme heading: ${heading}`;
-    const summary = englishProseUsable(theme.summary, 1, 800);
+    const summary = englishProseUsable(theme.summary, 1, PERIOD_THEME_SUMMARY_MAX);
     if (summary) return `theme summary: ${summary}`;
   }
   return null;
@@ -1393,11 +1636,12 @@ export async function writeReportEnglish(kind: ReportKind, key: string): Promise
         temperature: 0.3,
         maxTokens: 3000,
         timeoutMs: 240_000,
-        usable: (data) => periodUsable(data, themeCount),
+        // 确定性修复属于这一条答复本身：回执判可用时看的是修复后的形状，落库同样用修复后的值。
+        usable: (data) => periodUsable(normalizeEnglishPeriodAnswer(data), themeCount),
       });
       receiptId = res.receiptId;
       rule = machineRuleOf(res.usage);
-      const answer = res.data;
+      const answer = normalizeEnglishPeriodAnswer(res.data);
       // 同 daily 分支：没有署名稿的机器答复先记 `unsigned`，不要让它冒充 "title/overview 空"。
       if (rule) {
         const reason = `unsigned:${rule}`;
