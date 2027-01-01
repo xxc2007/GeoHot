@@ -1264,6 +1264,7 @@ export function buildEnglishPeriodUser(kind: "weekly" | "monthly", key: string, 
     lines.push(`${i + 1}) ${theme.heading} — ${theme.summary || "(no summary)"}`);
     theme.entries.forEach((entry, j) => lines.push(`   [${j + 1}] ${entry.title} | ${entry.summary.slice(0, 220)}`));
   });
+  lines.push("Output limits (hard, validated per field): headline <=55 characters (max 60); overview 180-300 words, plain prose with no label prefix (200-2400 characters); themes exactly as listed above in the same order, each heading <=50 characters (max 60), each summary <=650 characters (max 800); every sentence ends with . ! ?");
   return lines.join("\n");
 }
 
